@@ -3,7 +3,7 @@
  * Temperatur, Feuchte, Schimmelindikator, Taupunkt und Batterie je Raum, mit Farblogik und Verlauf.
  * Erstellt mit Claude (Anthropic). MIT-Lizenz.
  */
-const RC_VERSION = '1.2.0';
+const RC_VERSION = '1.3.0';
 
 // Pastelltöne der Designfarben für Zustände, Linien und Akzente
 const RC_COL = {
@@ -22,8 +22,8 @@ const RC_DEFAULTS = {
   color_mode: 'subtle',
   columns: 2,
   show_icons: true,
-  floor_layout: 'stacked',
-  floors_per_row: 2,
+  icon_style: '3d-frei',
+  floor_layout: 'flow',
   fields: ['temperature', 'humidity'],
   history_hours: 24,
   accent_color: RC_COL.accent,
@@ -139,10 +139,14 @@ function rcFind(hass, known = []) {
     && !reg[e]?.entity_category
     && (cls ? st[e].attributes?.device_class === cls : re.test(`${e} ${st[e].attributes?.friendly_name || ''}`.toLowerCase())));
   const rooms = [], used = {};
+  // je Bereich nur Raumfühler (mit Feuchte auf demselben Gerät), wenn es solche gibt; Gerätetemperaturen (z. B. Akku, NAS) bleiben dann außen vor
+  const withHum = new Set();
+  Object.keys(st).forEach((e) => { if (st[e].attributes?.device_class === 'temperature' && sib(e, 'humidity')) withHum.add(areaOf(e)); });
   Object.keys(st).filter((e) => e.startsWith('sensor.') && st[e].attributes?.device_class === 'temperature' && !reg[e]?.entity_category
     && /°[CF]/.test(st[e].attributes?.unit_of_measurement || '') && !have.has(e)).sort().forEach((e) => {
     const aid = areaOf(e);
     if (!aid || !areas[aid]) return;
+    if (withHum.has(aid) && !sib(e, 'humidity')) return;
     const a = areas[aid];
     const n = (used[aid] = (used[aid] || 0) + 1);
     const r = { name: n > 1 ? `${a.name} ${n}` : a.name, area: aid, temperature: e };
@@ -218,6 +222,7 @@ class RoomClimateCard extends HTMLElement {
     this._c.rooms = Array.isArray(config.rooms) ? config.rooms : [];
     this._c.floors = Array.isArray(config.floors) ? config.floors : [];
     this._c.fields = Array.isArray(config.fields) && config.fields.length ? config.fields : RC_DEFAULTS.fields;
+    if (this._c.floor_layout === 'side') this._c.floor_layout = 'flow';
     this._key = `room-climate-card:${this._c.name || 'karte'}`;
     this._html = '';
     this._render();
@@ -234,8 +239,26 @@ class RoomClimateCard extends HTMLElement {
   getCardSize() { return Math.max(3, Math.ceil((this._c?.rooms.length || 3) / (this._c?.columns || 3)) * 2); }
   getGridOptions() { return { columns: 12, min_columns: 6, rows: 'auto' }; }
 
-  connectedCallback() { if (!this._bound) this._bind(); }
-  disconnectedCallback() { if (this._dlg) this._dlg.close(); }
+  connectedCallback() {
+    if (!this._bound) this._bind();
+    // Breite beobachten: auf schmalen Bildschirmen weniger Kacheln je Zeile, damit nichts abgeschnitten wird
+    if (!this._ro && window.ResizeObserver) {
+      this._ro = new ResizeObserver((e) => {
+        const w = Math.round(e[0].contentRect.width);
+        if (w && Math.abs(w - (this._w || 0)) > 4) { this._w = w; this._render(); }
+      });
+      this._ro.observe(this);
+    }
+  }
+  disconnectedCallback() { if (this._dlg) this._dlg.close(); if (this._ro) { this._ro.disconnect(); this._ro = null; } }
+
+  // Kacheln je Zeile, begrenzt durch die verfügbare Breite
+  _cols() {
+    const c = this._c, want = Math.max(1, Math.min(6, Number(c.columns) || 2));
+    if (!this._w) return want;
+    const min = c.layout === 'list' ? 250 : (c.show_icons ? 150 : 118);
+    return Math.max(1, Math.min(want, Math.floor((this._w - 28 + 8) / (min + 8))));
+  }
 
   // ---------- Werte ----------
   _st(id) { return id ? this._hass?.states?.[id] : undefined; }
@@ -293,9 +316,8 @@ class RoomClimateCard extends HTMLElement {
     let body = this._head();
     if (this._legend) body += this._legendHtml();
     if (!c.rooms.length) body += '<div class="leer">Noch keine Räume. Im Karteneditor Räume übernehmen oder hinzufügen.</div>';
-    const fl = groups.map((g) => this._floor(g)).join('');
-    body += c.floor_layout === 'side' && groups.length > 1
-      ? `<div class="side" style="--fp:${Math.max(1, Math.min(4, Number(c.floors_per_row) || 2))}">${fl}</div>` : fl;
+    const cols = this._cols();
+    body += `<div class="fls" style="--cols:${cols}">${groups.map((g) => this._floor(g, cols)).join('')}</div>`;
     if (body === this._html) return;
     this._html = body;
     if (!this._sc) {
@@ -318,7 +340,7 @@ class RoomClimateCard extends HTMLElement {
     const c = this._c, k = c.comfort;
     const sw = (col, t) => `<div class="lz"><span class="lf" style="background:${col}"></span><span>${t}</span></div>`;
     const u = '°C';
-    const dot = (col, t) => `<div class="lz"><span class="lf" style="background:${col};width:5px;height:16px;border-radius:2px"></span><span>${t}</span></div>`;
+    const dot = (col, t) => `<div class="lz"><span class="lf" style="background:${col};width:4px;height:16px;border-radius:2px"></span><span>${t}</span></div>`;
     const full = c.color_mode === 'comfort' || c.color_mode === 'gradient';
     const modus = c.color_mode === 'off' ? '<div class="lh">Keine Farben aktiv.</div>'
       : c.color_mode === 'gradient'
@@ -331,65 +353,73 @@ class RoomClimateCard extends HTMLElement {
       <div class="lt">Hinweis</div><div class="lh">Komfortbereiche lassen sich je Raum im Editor ändern. Antippen öffnet den Verlauf.</div></div>`;
   }
 
-  _floor(g) {
-    const c = this._c;
+  _floor(g, cols) {
+    const c = this._c, list = c.layout === 'list';
     const infos = g.rooms.map((i) => this._info(c.rooms[i], i));
     const closed = this._closed(g.name);
     const ts = infos.map((x) => x.t).filter(Number.isFinite), hs = infos.map((x) => x.h).filter(Number.isFinite);
     const avg = (a) => a.reduce((s, v) => s + v, 0) / a.length;
     const sum = [ts.length ? `Ø ${this._fmt(avg(ts))} °C` : '', hs.length ? `${this._fmt(avg(hs), 0)} %` : ''].filter(Boolean).join(' · ');
-    const label = g.conf.label || g.name;
-    const icon = g.conf.icon || 'mdi:layers-outline';
-    const grid = closed ? '' : `<div class="${c.layout === 'list' ? 'liste' : 'grid'}" style="--cols:${c.floor_layout === 'side' ? 1 : Math.max(1, Math.min(4, Number(c.columns) || 2))}">${infos.map((x) => (c.layout === 'list' ? this._row(x) : this._tile(x))).join('')}</div>`;
-    return `<div class="fl"><div class="fk tap" data-act="floor" data-f="${rcEsc(g.name)}" role="button" aria-expanded="${!closed}">
-      <span class="fi">${this._icon(icon, 18)}</span><span class="fn ell">${rcEsc(label)}</span><span class="fs ell">${closed ? rcEsc(sum) : ''}</span>
-      <span class="fc">${this._icon(closed ? 'mdi:chevron-down' : 'mdi:chevron-up', 20)}</span></div>${grid}</div>`;
+    // Breite: so viele Kacheln wie Räume (Liste: eine Spalte), anpassbar je Stockwerk; untereinander = volle Breite
+    const auto = list ? 1 : infos.length;
+    const span = c.floor_layout === 'stacked' ? cols : Math.max(1, Math.min(cols, Number(g.conf.width) || auto));
+    const start = g.conf.new_row ? 'grid-column-start:1;' : '';
+    const ic = g.conf.icon ? `<span class="fi">${this._symHtml(g.conf.icon, '', 'fsym')}</span>` : '';
+    const inner = closed ? '' : `<div class="${list ? 'liste' : 'grid'}" style="--cols:${list ? 1 : span}">${infos.map((x) => (list ? this._row(x) : this._tile(x))).join('')}</div>`;
+    return `<div class="fl" style="${start}grid-column-end:span ${span}"><div class="fk tap" data-act="floor" data-f="${rcEsc(g.name)}" role="button" aria-expanded="${!closed}">
+      ${ic}<span class="fn ell">${rcEsc(g.conf.label || g.name)}</span><span class="fs ell">${rcEsc(sum)}</span>
+      <span class="fc">${this._icon(closed ? 'mdi:chevron-down' : 'mdi:chevron-up', 18)}</span></div>${inner}</div>`;
   }
 
   _v(x) { return Number.isFinite(x); }
 
-  // Dezenter Modus: farbiger Streifen am Rand zeigt den Zustand; Kachelfarbe nur in den Modi Komfortbereich und Farbverlauf
-  _stripe(x, col) { return x.dots && col && col !== RC_COL.off ? `<span class="st" style="background:${col}"></span>` : ''; }
-  _bg(x, col) { return x.full && col ? ` style="background:${col}"` : ''; }
-  _sp(x, col) { return x.dots && col && col !== RC_COL.off ? ` sp" style="--s:${col}` : ''; }
-
-  // Raumsymbol: 3D-Bild der Smart-Home-Icons, sonst Symbol aus Home Assistant
-  _sym(x, size) {
-    if (!this._c.show_icons) return '';
-    const ic = x.s.icon || rcGuess(x.name);
+  // Symbol: Smart-Home-Icons im gewählten Stil (shi:<name>), sonst Home-Assistant-Symbol
+  _symHtml(icon, name, cls) {
+    const ic = icon || rcGuess(name);
+    const st = this._c.icon_style || '3d-frei';
     if (ic.startsWith('shi:')) {
-      const u = window.shiBild ? window.shiBild(ic.slice(4), '3d-frei') : '';
-      if (u) return `<img class="sym" src="${u}" alt="" draggable="false" style="width:${size}px;height:${size}px">`;
-      return `<span class="sym" style="width:${size}px;height:${size}px">${this._icon(RC_MDI_FALLBACK, Math.round(size * .6))}</span>`;
+      const n = ic.slice(4);
+      if (st !== 'linie' && window.shiBild) {
+        const u = window.shiBild(n, st) || window.shiBild(n, '3d-frei');
+        if (u) return `<img class="${cls}" src="${u}" alt="" draggable="false">`;
+      }
+      return `<span class="${cls} ln">${this._icon(window.shiBild ? ic : RC_MDI_FALLBACK, 22)}</span>`;
     }
-    return `<span class="sym" style="width:${size}px;height:${size}px">${this._icon(ic, Math.round(size * .6))}</span>`;
+    return `<span class="${cls} ln">${this._icon(ic, 22)}</span>`;
   }
+  _sym(x) { return this._c.show_icons ? this._symHtml(x.s.icon, x.name, 'sym') : ''; }
 
-  _pills(x) {
-    const p = [];
-    const pl = (col, inner, title = '') => `<span class="pl${this._sp(x, col)}"${this._bg(x, col)}${title ? ` title="${title}"` : ''}>${inner}</span>`;
-    if (x.showH) p.push(pl(x.hc, this._v(x.h) ? `${this._fmt(x.h, 0)} ${rcEsc(x.hU)}` : '–', 'Luftfeuchte'));
-    if (x.showM) p.push(pl(x.mc, `${this._icon('mdi:mushroom-outline', 12)} ${this._v(x.m) ? `${this._fmt(x.m, 0)} %` : '–'}`, 'Schimmelindikator'));
-    if (x.showD) p.push(`<span class="pl" title="Taupunkt">${this._icon('mdi:water-thermometer-outline', 12)} ${this._v(x.dp) ? `${this._fmt(x.dp)} °C` : '–'}</span>`);
-    return p.join('');
+  // Ein Wert mit Farbstreifen (Temperatur und Feuchte gleich groß, weitere Werte kleiner)
+  _vb(x, col, num, unit, cls = '', ic = '', title = '') {
+    const sp = x.dots && col && col !== RC_COL.off ? ` style="--s:${col}"` : '';
+    return `<span class="v ${cls}${sp ? ' sp' : ''}"${sp}${title ? ` title="${title}"` : ''}>${ic ? this._icon(ic, 13) : ''}<b>${num}</b>${unit ? `<small>${rcEsc(unit)}</small>` : ''}</span>`;
   }
+  _vals(x) {
+    const o = [], f = (v, d) => (this._v(v) ? this._fmt(v, d) : '–');
+    if (x.showT) o.push(this._vb(x, x.full ? '' : x.tc, f(x.t, 1), x.tU, '', '', 'Temperatur'));
+    if (x.showH) o.push(this._vb(x, x.hc, f(x.h, 0), x.hU, '', '', 'Luftfeuchte'));
+    const k = [];
+    if (x.showM) k.push(this._vb(x, x.mc, f(x.m, 0), '%', 'k', 'mdi:mushroom-outline', 'Schimmelindikator'));
+    if (x.showD) k.push(this._vb(x, '', f(x.dp, 1), '°C', 'k', 'mdi:water-thermometer-outline', 'Taupunkt'));
+    return { main: o.join(''), extra: k.join('') };
+  }
+  _bg(x) { return x.full && x.showT && this._v(x.t) ? ` style="background:${x.tc}"` : ''; }
 
   _bat(x) {
     return x.showB && x.lowBat ? `<span class="bat" title="Batterie schwach: ${this._fmt(x.b, 0)} %">${this._icon('mdi:battery-low', 16)}</span>` : '';
   }
 
   _tile(x) {
-    const tv = x.showT ? (this._v(x.t) ? `${this._fmt(x.t)}<small>${rcEsc(x.tU)}</small>` : '–') : '';
-    return `<div class="t tap${this._v(x.t) ? '' : ' na'}${x.full ? ' col' : ''}" data-act="room" data-r="${x.i}"${this._bg(x, x.showT ? x.tc : RC_COL.off)} role="button" tabindex="0">
-      ${x.showT ? this._stripe(x, x.tc) : ''}${this._sym(x, 46)}
-      <div class="tb"><div class="tn ell">${rcEsc(x.name)}${this._bat(x)}</div><div class="tv">${tv}</div><div class="tx">${this._pills(x)}</div></div></div>`;
+    const v = this._vals(x);
+    return `<div class="t tap${this._v(x.t) || this._v(x.h) ? '' : ' na'}${x.full ? ' col' : ''}${this._c.show_icons ? ' si' : ''}" data-act="room" data-r="${x.i}"${this._bg(x)} role="button" tabindex="0"><div class="ti">
+      ${this._sym(x)}<div class="tn"><span class="ell">${rcEsc(x.name)}</span>${this._bat(x)}</div>
+      <div class="vs">${v.main}</div>${v.extra ? `<div class="vk">${v.extra}</div>` : ''}</div></div>`;
   }
 
   _row(x) {
-    const tv = x.showT ? (this._v(x.t) ? `${this._fmt(x.t)} ${rcEsc(x.tU)}` : '–') : '';
-    return `<div class="z tap${this._v(x.t) ? '' : ' na'}${x.full ? ' col' : ''}" data-act="room" data-r="${x.i}"${this._bg(x, x.showT ? x.tc : RC_COL.off)} role="button" tabindex="0">
-      ${x.showT ? this._stripe(x, x.tc) : ''}${this._sym(x, 36)}
-      <span class="zn ell">${rcEsc(x.name)}${this._bat(x)}</span><span class="zt">${tv}</span><span class="zp">${this._pills(x)}</span></div>`;
+    const v = this._vals(x);
+    return `<div class="z tap${this._v(x.t) || this._v(x.h) ? '' : ' na'}${x.full ? ' col' : ''}" data-act="room" data-r="${x.i}"${this._bg(x)} role="button" tabindex="0">
+      ${this._sym(x)}<span class="zn"><span class="ell">${rcEsc(x.name)}</span>${this._bat(x)}</span><span class="zv">${v.extra}${v.main}</span></div>`;
   }
 
   // ---------- Bedienung ----------
@@ -571,36 +601,39 @@ const RC_CSS = `
   .lt { font-weight:500; margin:6px 0 3px; } .lt:first-child { margin-top:0; }
   .lz { display:flex; align-items:center; gap:8px; margin:2px 0; } .lf { width:14px; height:14px; border-radius:4px; flex:none; }
   .lh { opacity:.75; }
-  .fl { margin-top:6px; }
-  .fk { display:flex; align-items:center; gap:8px; min-height:36px; padding:2px 0; }
-  .fi { color:var(--acc); display:flex; } .fn { font-size:13px; font-weight:500; }
-  .fs { flex:1; text-align:right; opacity:.7; font-variant-numeric:tabular-nums; }
-  .fc { margin-left:auto; display:flex; opacity:.7; }
-  .fk .fn + .fs { margin-left:auto; } .fk .fs:empty { display:none; }
-  .grid { display:grid; grid-template-columns:repeat(var(--cols,2), minmax(0,1fr)); gap:8px; margin:4px 0 6px; }
-  .side { display:grid; grid-template-columns:repeat(var(--fp,2), minmax(0,1fr)); gap:4px 14px; align-items:start; }
-  .t { position:relative; overflow:hidden; border-radius:12px; padding:8px 10px 8px 15px; background:var(--secondary-background-color, #EDEDED); color:var(--primary-text-color); display:flex; align-items:center; gap:8px; min-height:64px; box-sizing:border-box; min-width:0; }
-  .t.col { color:#000; }
-  .t.na { opacity:.6; }
-  .st { position:absolute; left:0; top:0; bottom:0; width:6px; }
-  .sym { flex:none; display:flex; align-items:center; justify-content:center; object-fit:contain; color:var(--acc); pointer-events:none; }
-  .tb { flex:1; min-width:0; display:flex; flex-direction:column; gap:1px; }
-  .tn { font-size:12px; opacity:.85; display:flex; align-items:center; gap:4px; } .t.col .tn { opacity:1; }
-  .bat { display:flex; flex:none; }
-  .tv { font-size:20px; font-weight:600; line-height:1.15; font-variant-numeric:tabular-nums; white-space:nowrap; }
-  .tv small { font-size:11px; font-weight:400; margin-left:2px; }
-  .tx { display:flex; flex-wrap:wrap; gap:3px; margin-top:2px; }
-  .tx:empty { display:none; }
-  .pl { display:inline-flex; align-items:center; gap:3px; background:var(--card-background-color, #fff); color:var(--primary-text-color); border-radius:4px; padding:1px 6px; box-shadow:inset 0 0 0 1px var(--divider-color); font-size:11px; font-variant-numeric:tabular-nums; white-space:nowrap; }
-  .pl.sp { padding-left:8px; box-shadow:inset 3px 0 0 0 var(--s), inset 0 0 0 1px var(--divider-color); }
-  .t.col .pl { color:#000; background:rgba(255,255,255,.55); box-shadow:inset 0 0 0 1px rgba(0,0,0,.14); }
-  .liste { display:flex; flex-direction:column; gap:6px; margin:4px 0 6px; }
-  .z { position:relative; overflow:hidden; border-radius:12px; background:var(--secondary-background-color, #EDEDED); display:flex; align-items:center; gap:8px; padding:6px 10px 6px 15px; min-height:48px; box-sizing:border-box; }
-  .z.col { color:#000; }
-  .zn { flex:1; display:flex; align-items:center; gap:4px; font-size:13px; }
-  .zt { font-size:15px; font-weight:600; min-width:60px; text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
-  .zp { display:flex; gap:3px; justify-content:flex-end; flex-wrap:wrap; }
-  .z.na { opacity:.6; }
+  .fls { display:grid; grid-template-columns:repeat(var(--cols,2), minmax(0,1fr)); gap:4px 8px; align-items:start; }
+  .fl { min-width:0; margin-top:4px; }
+  .fk { display:flex; align-items:center; gap:8px; min-height:34px; padding:0 2px; color:var(--secondary-text-color); }
+  .fi { display:flex; flex:none; } .fi .fsym { width:22px; height:22px; object-fit:contain; } .fi .ln { color:var(--acc); }
+  .fn { font-size:13px; font-weight:600; color:var(--primary-text-color); }
+  .fs { flex:1; text-align:right; font-size:12px; font-variant-numeric:tabular-nums; }
+  .fc { display:flex; flex:none; }
+  .grid { display:grid; grid-template-columns:repeat(var(--cols,2), minmax(0,1fr)); gap:8px; margin:2px 0 6px; }
+  .t { container-type:inline-size; border-radius:12px; background:var(--secondary-background-color, #EDEDED); color:var(--primary-text-color); min-width:0; box-sizing:border-box; }
+  .t.col { color:#000; } .t.na { opacity:.6; }
+  .ti { display:grid; grid-template-columns:auto minmax(0,1fr); grid-template-areas:"s n" "v v" "k k"; align-items:center; gap:4px 8px; padding:8px 10px 9px; }
+  .t:not(.si) .ti { grid-template-areas:"n n" "v v" "k k"; }
+  .sym { grid-area:s; width:30px; height:30px; object-fit:contain; flex:none; display:flex; align-items:center; justify-content:center; pointer-events:none; }
+  .ln { color:var(--acc); } .col .ln { color:#000; }
+  .tn { grid-area:n; display:flex; align-items:center; gap:4px; font-size:13px; font-weight:500; min-width:0; }
+  .vs { grid-area:v; display:flex; flex-wrap:wrap; gap:4px 12px; }
+  .vk { grid-area:k; display:flex; flex-wrap:wrap; gap:2px 10px; }
+  @container (min-width: 200px) {
+    .t.si .ti { grid-template-areas:"s n" "s v" "s k"; column-gap:10px; }
+    .t.si .sym { width:48px; height:48px; }
+  }
+  .v { display:inline-flex; align-items:baseline; gap:2px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .v b { font-size:19px; font-weight:600; line-height:1.15; } .v small { font-size:11px; opacity:.75; }
+  .v.sp { padding-left:7px; box-shadow:inset 3px 0 0 0 var(--s); border-radius:1px; }
+  .v.k { align-items:center; gap:3px; opacity:.85; } .v.k b { font-size:12px; font-weight:500; }
+  .bat { display:flex; flex:none; color:var(--error-color, #c33); }
+  .liste { display:flex; flex-direction:column; gap:6px; margin:2px 0 6px; }
+  .z { border-radius:12px; background:var(--secondary-background-color, #EDEDED); display:flex; align-items:center; gap:10px; padding:6px 12px; min-height:46px; box-sizing:border-box; min-width:0; }
+  .z .sym { width:32px; height:32px; }
+  .z.col { color:#000; } .z.na { opacity:.6; }
+  .zn { flex:1; min-width:0; display:flex; align-items:center; gap:4px; font-size:14px; }
+  .zv { display:flex; align-items:center; gap:10px; flex:none; }
+  .zv .v b { font-size:16px; }
 `;
 
 const RC_DLG_CSS = `
@@ -624,81 +657,34 @@ const RC_DLG_CSS = `
 `;
 
 // ---------- Editor ----------
-const RC_LABELS = {
-  name: 'Titel (leer = ohne Titel)', layout: 'Darstellung', color_mode: 'Farblogik', fields: 'Angezeigte Werte', columns: 'Kacheln je Zeile (1 bis 4)', show_icons: 'Symbole anzeigen (3D aus Smart-Home-Icons)', floor_layout: 'Stockwerke', floors_per_row: 'Stockwerke nebeneinander (Anzahl)',
-  history_hours: 'Verlauf im Pop-up (Stunden)', accent_color: 'Hervorhebungsfarbe', tap_action: 'Antippen eines Raums', show_info: 'Info-Symbol (Farberklärung) anzeigen',
-  comfort: 'Komfortbereich (Standard für alle Räume)', temp_min: 'Temperatur von (°C)', temp_max: 'Temperatur bis (°C)', temp_tol: 'Toleranz Temperatur (°C)',
-  hum_min: 'Feuchte von (%)', hum_max: 'Feuchte bis (%)', hum_tol: 'Toleranz Feuchte (%)',
-  gradient: 'Farbverlauf', min: 'Blau bei (°C)', max: 'Rot bei (°C)', mold: 'Schimmelindikator', warn: 'Gelb ab (%)', crit: 'Rot ab (%)', battery_warn: 'Batteriewarnung unter (%)',
-  area: 'Bereich in Home Assistant', floor: 'Stockwerk (leer = aus Home Assistant)', icon: 'Symbol', temperature: 'Temperatursensor', humidity: 'Feuchtesensor',
-  battery: 'Batterie', label: 'Anzeigename',
-};
-const RC_OPT = (a) => a.map(([value, label]) => ({ value, label }));
-const RC_SCHEMA = [
-  { name: 'name', selector: { text: {} } },
-  { type: 'grid', name: '', schema: [
-    { name: 'layout', selector: { select: { mode: 'dropdown', options: RC_OPT([['tiles', 'Kacheln'], ['list', 'Liste']]) } } },
-    { name: 'color_mode', selector: { select: { mode: 'dropdown', options: RC_OPT([['subtle', 'Streifen (dezent)'], ['comfort', 'Komfortbereich (Kachelfarbe)'], ['gradient', 'Farbverlauf (Kachelfarbe)'], ['off', 'Keine Farben']]) } } },
-  ] },
-  { name: 'fields', selector: { select: { multiple: true, mode: 'list', options: RC_OPT(Object.entries(RC_FIELDS)) } } },
-  { type: 'grid', name: '', schema: [
-    { name: 'columns', selector: { number: { min: 1, max: 4, mode: 'box' } } },
-    { name: 'floors_per_row', selector: { number: { min: 1, max: 4, mode: 'box' } } },
-    { name: 'history_hours', selector: { number: { min: 1, max: 720, mode: 'box' } } },
-  ] },
-  { name: 'tap_action', selector: { select: { mode: 'dropdown', options: RC_OPT([['popup', 'Verlauf öffnen'], ['more-info', 'Details von Home Assistant'], ['none', 'Nichts']]) } } },
-  { name: 'floor_layout', selector: { select: { mode: 'dropdown', options: RC_OPT([['stacked', 'Untereinander'], ['side', 'Nebeneinander']]) } } },
-  { name: 'show_icons', selector: { boolean: {} } },
-  { name: 'accent_color', selector: { select: { mode: 'dropdown', custom_value: true, options: RC_OPT([['#5B9BD5', 'Blau'], ['#9AC1E4', 'Hellblau'], ['#7CE0DE', 'Türkis'], ['#C6E0B4', 'Grün'], ['#FFC20D', 'Gelb'], ['#EF8D4B', 'Orange'], ['#FF9999', 'Rosa'], ['#8497B0', 'Graublau']]) } } },
-  { name: 'show_info', selector: { boolean: {} } },
-  { type: 'expandable', name: 'comfort', title: RC_LABELS.comfort, schema: [
-    { type: 'grid', name: '', schema: [
-      { name: 'temp_min', selector: { number: { step: 0.5, mode: 'box' } } }, { name: 'temp_max', selector: { number: { step: 0.5, mode: 'box' } } },
-      { name: 'hum_min', selector: { number: { mode: 'box' } } }, { name: 'hum_max', selector: { number: { mode: 'box' } } },
-      { name: 'temp_tol', selector: { number: { step: 0.5, mode: 'box' } } }, { name: 'hum_tol', selector: { number: { mode: 'box' } } },
-    ] },
-  ] },
-  { type: 'expandable', name: 'gradient', title: RC_LABELS.gradient, schema: [
-    { type: 'grid', name: '', schema: [{ name: 'min', selector: { number: { mode: 'box' } } }, { name: 'max', selector: { number: { mode: 'box' } } }] },
-  ] },
-  { type: 'expandable', name: 'mold', title: RC_LABELS.mold, schema: [
-    { type: 'grid', name: '', schema: [{ name: 'warn', selector: { number: { mode: 'box' } } }, { name: 'crit', selector: { number: { mode: 'box' } } }] },
-  ] },
-  { name: 'battery_warn', selector: { number: { min: 1, max: 100, mode: 'box' } } },
-];
-const RC_ROOM_SCHEMA = [
-  { name: 'name', selector: { text: {} } },
-  { name: 'area', selector: { area: {} } },
-  { name: 'floor', selector: { text: {} } },
-  { name: 'icon', selector: { icon: {} } },
-  { name: 'temperature', selector: { entity: { domain: 'sensor', device_class: 'temperature' } } },
-  { name: 'humidity', selector: { entity: { domain: 'sensor', device_class: 'humidity' } } },
-  { name: 'mold', selector: { entity: { domain: 'sensor' } } },
-  { name: 'battery', selector: { entity: { domain: 'sensor', device_class: 'battery' } } },
-  { name: 'fields', selector: { select: { multiple: true, mode: 'list', options: RC_OPT(Object.entries(RC_FIELDS)) } } },
-  { name: 'color_mode', selector: { select: { mode: 'dropdown', options: RC_OPT([['', 'Standard der Karte'], ['subtle', 'Streifen'], ['comfort', 'Komfortbereich'], ['gradient', 'Farbverlauf'], ['off', 'Keine Farben']]) } } },
-  { type: 'grid', name: '', schema: [
-    { name: 'temp_min', selector: { number: { step: 0.5, mode: 'box' } } }, { name: 'temp_max', selector: { number: { step: 0.5, mode: 'box' } } },
-    { name: 'hum_min', selector: { number: { mode: 'box' } } }, { name: 'hum_max', selector: { number: { mode: 'box' } } },
-  ] },
-];
-const RC_FLOOR_SCHEMA = [
-  { name: 'name', selector: { text: {} } },
-  { name: 'label', selector: { text: {} } },
-  { name: 'icon', selector: { icon: {} } },
-];
+// ---------- Editor (Aufbau wie bei Shutter Plan: Reiter, Auswahlknöpfe, Schalter) ----------
+const RC_COLORS = ['#FFE8A2', '#FFC20D', '#FFFFCC', '#CC9900', '#EF8D4B', '#F8CBAD', '#FF9999', '#FFCCFF', '#CCCCFF', '#CCFFFF', '#BCDFCE', '#C6E0B4', '#9AC1E4', '#5B9BD5', '#8497B0', '#EDEDED'];
+const RC_COLORS_MORE = ['#F2F2F2', '#D9D9D9', '#BFBFBF', '#A6A6A6', '#808080', '#FFFFFF', '#FFF3B0', '#FFD54F', '#FFB300', '#FF8A65', '#E57373', '#81C784', '#4DD0E1', '#9575CD'];
+const rcColor = (v) => (/^#[0-9a-f]{6}$/i.test(v || '') ? v.toUpperCase() : RC_COL.accent);
+const rcHue = (h) => '#' + [0, 8, 4].map((n) => Math.round(255 * (0.75 - 0.25 * Math.max(-1, Math.min((n + h / 30) % 12 - 3, 9 - (n + h / 30) % 12, 1)))).toString(16).padStart(2, '0')).join('').toUpperCase();
+const RC_STYLES = [['3d-frei', '3D'], ['3d', '3D mit Sockel'], ['2d-frei', '2D'], ['2d', '2D mit Sockel'], ['icon-frei', 'Icon'], ['linie', 'Linie']];
+const RC_MODES = [['subtle', 'Streifen'], ['comfort', 'Kachel: Komfort'], ['gradient', 'Kachel: Verlauf'], ['off', 'Keine']];
+const rcChev = (up) => `<svg width="16" height="16" viewBox="0 0 24 24"><path d="${up ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'}" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 class RoomClimateCardEditor extends HTMLElement {
-  constructor() { super(); this._config = {}; this._built = false; this._open = { rooms: -1, floors: -1 }; }
-
-  setConfig(config) {
-    this._config = JSON.parse(JSON.stringify(config || {}));
-    if (!this._built) this._build(); else this._refresh();
+  constructor() {
+    super();
+    this.attachShadow({ mode: 'open' });
+    this._config = {}; this._tab = 'rooms'; this._open = { rooms: -1, floors: -1 }; this._fold = '';
   }
 
-  set hass(hass) {
-    this._hass = hass;
-    this.querySelectorAll('ha-form').forEach((f) => { f.hass = hass; });
+  setConfig(config) {
+    const j = JSON.stringify(config || {});
+    if (j === this._last) return; // eigenes Echo nicht neu zeichnen, sonst verliert ein Eingabefeld den Fokus
+    this._config = JSON.parse(j);
+    this._render();
+  }
+
+  set hass(h) {
+    const first = !this._hass;
+    this._hass = h;
+    this.shadowRoot.querySelectorAll('ha-form').forEach((f) => { f.hass = h; });
+    if (first) { this._loadHa(); this._render(); }
   }
 
   async _loadHa() {
@@ -707,63 +693,259 @@ class RoomClimateCardEditor extends HTMLElement {
       const helpers = await window.loadCardHelpers();
       const card = await helpers.createCardElement({ type: 'entities', entities: [] });
       await card.constructor.getConfigElement();
+      this._render();
     } catch (e) { /* ignorieren */ }
   }
 
-  _label(s) { return RC_LABELS[s.name] || s.title || s.name; }
+  get _c() { return rcMerge(RC_DEFAULTS, this._config); }
 
-  async _build() {
-    this._built = true;
-    await this._loadHa();
-    this.innerHTML = `<style>
-        .rc-item { margin:6px 0; border:1px solid var(--divider-color, #555); border-radius:10px; }
-        .rc-row { display:flex; align-items:center; gap:6px; padding:6px 8px; }
-        .rc-title { flex:1; min-width:0; cursor:pointer; }
-        .rc-name { font-size:14px; color:var(--primary-text-color); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-        .rc-sub { font-size:12px; color:var(--secondary-text-color); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-        .rc-row button, .rc-add { background:none; border:1px solid var(--divider-color, #555); color:var(--primary-text-color); border-radius:6px; font-size:14px; cursor:pointer; }
-        .rc-row button { width:34px; height:32px; flex:none; }
-        .rc-detail { display:none; padding:0 8px 8px; } .rc-item.open .rc-detail { display:block; }
-        .rc-add { margin:8px 0 4px; padding:8px 12px; width:100%; }
-        .rc-hint { font-size:12px; color:var(--secondary-text-color); margin:4px 0 8px; }
-        .rc-inner { padding:0 4px 8px; }
-        .rc-panel { margin-top:8px; display:block; }
-      </style>
-      <div class="rc-main"></div>
-      ${['floors', 'rooms'].map((k) => `<ha-expansion-panel class="rc-panel" data-k="${k}" outlined header="${k === 'rooms' ? 'Räume' : 'Stockwerke (Reihenfolge und Namen)'}">
-        <div class="rc-inner"><div class="rc-hint">${k === 'rooms'
-    ? 'Das Stockwerk kommt aus Home Assistant (Bereich), lässt sich aber je Raum überschreiben, z. B. „Außen“.'
-    : 'Optional: legt Reihenfolge, Anzeigename und Symbol fest. Ohne Eintrag sortiert die Karte nach Etagenhöhe aus Home Assistant.'}</div>
-        <div class="rc-list"></div>
-        ${k === 'rooms' ? '<button class="rc-add rc-find">Räume aus Home Assistant übernehmen</button>' : '<button class="rc-add rc-sync">Stockwerke aus den Räumen ableiten</button>'}
-        <button class="rc-add rc-new">${k === 'rooms' ? 'Raum hinzufügen' : 'Stockwerk hinzufügen'}</button></div></ha-expansion-panel>`).join('')}
-      <div class="rc-hint" style="display:flex;justify-content:space-between;margin-top:12px"><a href="https://github.com/LinnFidelius/room-climate-card/issues/new/choose" target="_blank" rel="noopener" style="color:inherit">Fehler melden oder Wunsch äußern</a><span>Room Climate Card ${RC_VERSION}</span></div>`;
-    const main = document.createElement('ha-form');
-    main.hass = this._hass;
-    main.schema = RC_SCHEMA;
-    main.computeLabel = (s) => this._label(s);
-    main.addEventListener('value-changed', (e) => {
-      e.stopPropagation();
-      this._config = { ...e.detail.value, type: this._config.type, rooms: this._config.rooms || [], floors: this._config.floors || [] };
-      this._fire();
-    });
-    this._main = main;
-    this.querySelector('.rc-main').appendChild(main);
-    this.querySelectorAll('.rc-panel').forEach((panel) => {
-      const k = panel.dataset.k;
-      panel.querySelector('.rc-new').addEventListener('click', () => {
-        const list = [...(this._config[k] || []), k === 'rooms' ? {} : { name: '' }];
-        this._config = { ...this._config, [k]: list };
-        this._open[k] = list.length - 1;
-        this._renderList(k);
-        this._fire();
+  _chips(attr, current, options, wrap) {
+    return `<div class="chips${wrap ? ' wrap' : ''}">${options.map(([v, t]) => `<button ${attr} data-v="${rcEsc(v)}" class="${String(current) === String(v) ? 'sel' : ''}" aria-pressed="${String(current) === String(v)}">${t}</button>`).join('')}</div>`;
+  }
+  _switch(attr, on, label) { return `<label class="sw"><span>${label}</span><input type="checkbox" ${attr} ${on ? 'checked' : ''}><b></b></label>`; }
+  _num(attr, value, label, ph = '', step = 1) {
+    return `<label class="num"><span>${label}</span><input type="number" inputmode="decimal" step="${step}" ${attr} value="${value ?? ''}" placeholder="${ph}"></label>`;
+  }
+
+  // Symbolbild für Editor-Vorschau
+  _symImg(name, style) {
+    const st = style || this._c.icon_style;
+    if (st === 'linie') return `<ha-icon icon="shi:${rcEsc(name)}" style="--mdc-icon-size:26px"></ha-icon>`;
+    const u = window.shiBild ? (window.shiBild(name, st) || window.shiBild(name, '3d-frei')) : '';
+    return u ? `<img src="${u}" alt="">` : '';
+  }
+  _symOf(icon, fallbackName) {
+    const ic = icon || rcGuess(fallbackName);
+    if (ic.startsWith('shi:')) return this._symImg(ic.slice(4));
+    return `<ha-icon icon="${rcEsc(ic)}" style="--mdc-icon-size:24px"></ha-icon>`;
+  }
+
+  // Auswahl eines Symbols: Raster aller Smart-Home-Icons, dazu Automatisch und eigenes Home-Assistant-Symbol
+  _picker(kind, i, current, auto) {
+    const names = window.shiBilder ? window.shiBilder('3d-frei') : [];
+    const a = `data-pick="${kind}" data-i="${i}"`;
+    const sel = (v) => (String(current || '') === v ? ' sel' : '');
+    return `<div class="syms"><button ${a} data-v="" class="auto${sel('')}">${auto}</button>${names.map((n) => `<button ${a} data-v="shi:${n}" class="${sel(`shi:${n}`)}" title="${n}">${this._symImg(n)}</button>`).join('')}</div>
+      ${names.length ? '' : '<p>Für die Bildsymbole die Smart-Home-Icons (ab 1.6.0) über den Marketplace installieren.</p>'}
+      <em>Oder Symbol aus Home Assistant, z. B. mdi:sofa</em><input type="text" data-pick-text="${kind}" data-i="${i}" value="${current && !String(current).startsWith('shi:') ? rcEsc(current) : ''}" placeholder="mdi:…">`;
+  }
+
+  _foldBox(key, label, inner, right = '') {
+    const open = this._fold === key;
+    return `<button class="fold" data-fold="${key}" aria-expanded="${open}"><span>${label}</span>${right}${rcChev(open)}</button>${open ? `<div class="foldin">${inner}</div>` : ''}`;
+  }
+
+  _colorPicker(cur) {
+    const c = rcColor(cur);
+    return this._foldBox('color', 'Farbe der Hervorhebung', `<div class="swatches">${[...RC_COLORS, ...RC_COLORS_MORE].map((x) => `<button data-color="${x}" style="background:${x}" class="${c === x ? 'on' : ''}" aria-label="${x}"></button>`).join('')}</div>
+      <em>Frei wählen</em><div class="range"><input class="hue" type="range" min="0" max="100" value="12" data-hue aria-label="Farbton"></div>
+      <div class="hex"><s style="background:${c}"></s><input type="text" data-hex value="${c}" maxlength="7" aria-label="Farbcode"></div>`, `<s style="background:${c}"></s>`);
+  }
+
+  // ---------- Reiter ----------
+  _tabView() {
+    const c = this._c;
+    const tile = c.layout !== 'list';
+    return `<div class="card pad"><em>Titel</em><input type="text" data-cfg-text="name" value="${rcEsc(this._config.name || '')}" placeholder="ohne Titel">
+      <em>Darstellung</em>${this._chips('data-cfg="layout"', c.layout, [['tiles', 'Kacheln'], ['list', 'Liste']])}
+      <em>${tile ? 'Kacheln je Zeile' : 'Spalten'}</em>${this._chips('data-cfg="columns" data-n', c.columns, [1, 2, 3, 4, 5, 6].map((n) => [n, String(n)]))}
+      <p>Auf schmalen Bildschirmen werden es automatisch weniger, damit nichts abgeschnitten wird.</p>
+      <em>Stockwerke</em>${this._chips('data-cfg="floor_layout"', c.floor_layout, [['flow', 'Nebeneinander, wenn Platz'], ['stacked', 'Untereinander']])}
+      ${this._switch('data-cfg-bool="show_icons"', c.show_icons, 'Raumsymbole anzeigen')}
+      ${c.show_icons ? `<em>Symbolstil</em><div class="styles">${RC_STYLES.map(([v, t]) => `<button data-cfg="icon_style" data-v="${v}" class="${c.icon_style === v ? 'sel' : ''}">${this._symImg('sofa', v)}<span>${t}</span></button>`).join('')}</div>` : ''}
+      ${this._colorPicker(c.accent_color)}</div>
+      <div class="card pad"><em>Antippen eines Raums</em>${this._chips('data-cfg="tap_action"', c.tap_action, [['popup', 'Verlauf'], ['more-info', 'Details'], ['none', 'Nichts']])}
+      ${c.tap_action === 'popup' ? `<em>Verlauf startet mit</em>${this._chips('data-cfg="history_hours" data-n', c.history_hours, [[6, '6 h'], [24, '24 h'], [72, '3 Tage'], [168, '7 Tage']])}` : ''}
+      ${this._switch('data-cfg-bool="show_info"', c.show_info, 'Info-Symbol mit Farberklärung')}</div>`;
+  }
+
+  _tabValues() {
+    const c = this._c, k = c.comfort;
+    return `<div class="card pad"><em>Angezeigte Werte (Standard für alle Räume)</em>
+      ${Object.entries(RC_FIELDS).map(([f, t]) => this._switch(`data-field="${f}"`, c.fields.includes(f), t)).join('')}</div>
+      <div class="card pad"><em>Farben</em>${this._chips('data-cfg="color_mode"', c.color_mode, RC_MODES, true)}
+      <p>${{ subtle: 'Neutrale Kacheln, ein farbiger Streifen an jedem Wert zeigt, ob er im Komfortbereich liegt.', comfort: 'Die ganze Kachel wird nach dem Komfortbereich eingefärbt.', gradient: 'Die ganze Kachel wird als Verlauf von kalt (blau) nach warm (rot) eingefärbt.', off: 'Keine Farben, nur Werte.' }[c.color_mode] || ''}</p>
+      <p>Grün: im Komfortbereich. Gelb und Rot: zu warm bzw. zu feucht. Hellblau und Blau: zu kalt bzw. zu trocken.</p></div>
+      <div class="card pad"><em>Komfortbereich (Standard für alle Räume)</em>
+      <div class="grid2">${this._num('data-cfg-num="comfort.temp_min"', k.temp_min, 'Temperatur von °C', '', 0.5)}${this._num('data-cfg-num="comfort.temp_max"', k.temp_max, 'bis °C', '', 0.5)}
+      ${this._num('data-cfg-num="comfort.hum_min"', k.hum_min, 'Feuchte von %')}${this._num('data-cfg-num="comfort.hum_max"', k.hum_max, 'bis %')}
+      ${this._num('data-cfg-num="comfort.temp_tol"', k.temp_tol, 'Gelb/Hellblau bis ± °C', '', 0.5)}${this._num('data-cfg-num="comfort.hum_tol"', k.hum_tol, 'Gelb/Hellblau bis ± %')}</div>
+      <p>Innerhalb der Toleranz gilt ein Wert als knapp daneben (gelb bzw. hellblau), darüber hinaus deutlich (rot bzw. blau).</p></div>
+      ${c.color_mode === 'gradient' ? `<div class="card pad"><em>Farbverlauf</em><div class="grid2">${this._num('data-cfg-num="gradient.min"', c.gradient.min, 'Blau bei °C')}${this._num('data-cfg-num="gradient.max"', c.gradient.max, 'Rot bei °C')}</div></div>` : ''}
+      <div class="card pad"><em>Schimmelindikator</em><div class="grid2">${this._num('data-cfg-num="mold.warn"', c.mold.warn, 'Gelb ab %')}${this._num('data-cfg-num="mold.crit"', c.mold.crit, 'Rot ab %')}</div>
+      <em>Batterie</em>${this._num('data-cfg-num="battery_warn"', c.battery_warn, 'Warnsymbol unter %')}</div>`;
+  }
+
+  _floorNames() {
+    const c = this._c;
+    const st = this._hass || {};
+    return rcGroup(c, (r) => (st.areas?.[r.area]?.floor_id ? st.floors?.[st.areas[r.area].floor_id]?.name : ''),
+      (n) => { const f = Object.values(st.floors || {}).find((x) => x.name === n); return f ? (f.level ?? 0) : undefined; }).map((g) => g.name);
+  }
+
+  _roomTitle(r) { return r.name || this._hass?.areas?.[r.area]?.name || this._hass?.states?.[r.temperature]?.attributes?.friendly_name || 'Neuer Raum'; }
+
+  _tabRooms() {
+    const c = this._c, rooms = this._config.rooms || [];
+    const floors = [...new Set([...(this._config.floors || []).map((f) => f.name), ...this._floorNames()])];
+    const list = rooms.map((r, i) => {
+      const open = this._open.rooms === i;
+      const s = rcRoom(c, r);
+      const own = Array.isArray(r.fields) && r.fields.length;
+      const body = open ? `<div class="body">
+        <em>Name</em><input type="text" data-room-text="name" data-i="${i}" value="${rcEsc(r.name || '')}" placeholder="${rcEsc(this._hass?.areas?.[r.area]?.name || '')}">
+        <em>Stockwerk</em>${this._chips(`data-room="floor" data-i="${i}"`, r.floor || '', [['', 'Aus Home Assistant'], ...floors.map((f) => [f, rcEsc(f)])], true)}
+        <div class="haf" data-i="${i}"></div>
+        ${this._foldBox(`sym${i}`, 'Symbol', this._picker('rooms', i, r.icon, 'Auto'), `<span class="mini">${this._symOf(r.icon, this._roomTitle(r))}</span>`)}
+        ${this._switch(`data-room-own="${i}"`, own, 'Eigene Auswahl der Werte')}
+        ${own ? Object.entries(RC_FIELDS).map(([f, t]) => this._switch(`data-room-field="${f}" data-i="${i}"`, s.fields.includes(f), t)).join('') : ''}
+        <em>Farben</em>${this._chips(`data-room="color_mode" data-i="${i}"`, r.color_mode || '', [['', 'Wie Karte'], ...RC_MODES], true)}
+        <em>Komfortbereich (leer = wie Karte)</em><div class="grid2">
+        ${this._num(`data-room-num="temp_min" data-i="${i}"`, r.temp_min, 'Temperatur von °C', c.comfort.temp_min, 0.5)}${this._num(`data-room-num="temp_max" data-i="${i}"`, r.temp_max, 'bis °C', c.comfort.temp_max, 0.5)}
+        ${this._num(`data-room-num="hum_min" data-i="${i}"`, r.hum_min, 'Feuchte von %', c.comfort.hum_min)}${this._num(`data-room-num="hum_max" data-i="${i}"`, r.hum_max, 'bis %', c.comfort.hum_max)}</div>
+        <div class="acts"><button data-del="rooms" data-i="${i}" class="del">Raum entfernen</button></div></div>` : '';
+      return `<div class="card${open ? ' open' : ''}" data-row="${i}" data-k="rooms"><div class="line"><button class="grip" aria-label="Verschieben">⋮⋮</button>
+        <button class="main" data-openrow="rooms" data-i="${i}"><span class="mini">${c.show_icons ? this._symOf(r.icon, this._roomTitle(r)) : ''}</span><span>${rcEsc(this._roomTitle(r))}<small>${rcEsc(r.floor || this._hass?.floors?.[this._hass?.areas?.[r.area]?.floor_id]?.name || '')}</small></span>${rcChev(open)}</button></div>${body}</div>`;
+    }).join('');
+    return `<div class="list">${list || '<p>Noch keine Räume.</p>'}</div>
+      <button class="add" data-find>Räume aus Home Assistant übernehmen</button><button class="add" data-new="rooms">Raum hinzufügen</button>
+      <p>Reihenfolge per Griff links verschieben. Das Stockwerk kommt aus dem Bereich in Home Assistant und lässt sich je Raum überschreiben.</p>`;
+  }
+
+  _tabFloors() {
+    const c = this._c, fl = this._config.floors || [];
+    const list = fl.map((f, i) => {
+      const open = this._open.floors === i;
+      const body = open ? `<div class="body">
+        <em>Name (wie in Home Assistant bzw. beim Raum)</em><input type="text" data-floor-text="name" data-i="${i}" value="${rcEsc(f.name || '')}">
+        <em>Anzeigename</em><input type="text" data-floor-text="label" data-i="${i}" value="${rcEsc(f.label || '')}" placeholder="${rcEsc(f.name || '')}">
+        <em>Breite in ${c.layout === 'list' ? 'Spalten' : 'Kacheln'}</em>${this._chips(`data-floor="width" data-i="${i}"`, f.width || '', [['', 'Auto'], ...[1, 2, 3, 4, 5, 6].map((n) => [n, String(n)])], true)}
+        ${this._switch(`data-floor-bool="new_row" data-i="${i}"`, !!f.new_row, 'In neuer Zeile beginnen')}
+        ${this._foldBox(`fsym${i}`, 'Symbol neben dem Namen', this._picker('floors', i, f.icon, 'Keins'), f.icon ? `<span class="mini">${this._symOf(f.icon)}</span>` : '')}
+        <div class="acts"><button data-del="floors" data-i="${i}" class="del">Stockwerk entfernen</button></div></div>` : '';
+      return `<div class="card${open ? ' open' : ''}" data-row="${i}" data-k="floors"><div class="line"><button class="grip" aria-label="Verschieben">⋮⋮</button>
+        <button class="main" data-openrow="floors" data-i="${i}"><span>${rcEsc(f.label || f.name || 'Neues Stockwerk')}<small>${f.width ? `Breite ${f.width}` : 'Breite automatisch'}${f.new_row ? ' · neue Zeile' : ''}</small></span>${rcChev(open)}</button></div>${body}</div>`;
+    }).join('');
+    return `<p>Legt Reihenfolge, Anzeigename und Breite fest. „Auto“ nimmt so viele Kacheln, wie das Stockwerk Räume hat. Passen zwei Stockwerke zusammen in eine Zeile, stehen sie nebeneinander.</p>
+      <div class="list">${list || '<p>Ohne Einträge sortiert die Karte nach Etagenhöhe aus Home Assistant.</p>'}</div>
+      <button class="add" data-sync>Stockwerke aus den Räumen übernehmen</button><button class="add" data-new="floors">Stockwerk hinzufügen</button>`;
+  }
+
+  _render() {
+    if (!this._hass) return;
+    const tabs = [['rooms', 'Räume'], ['floors', 'Stockwerke'], ['values', 'Werte'], ['view', 'Anzeige']];
+    const body = { rooms: () => this._tabRooms(), floors: () => this._tabFloors(), values: () => this._tabValues(), view: () => this._tabView() }[this._tab]();
+    const acc = rcColor(this._c.accent_color);
+    this.shadowRoot.innerHTML = `<style>${RC_EDIT_CSS}:host{--acc:${acc}}</style><div class="tabs">${tabs.map(([k, t]) => `<button data-tab="${k}" class="${this._tab === k ? 'sel' : ''}">${t}</button>`).join('')}</div>
+      ${body}<div class="foot"><a href="https://github.com/LinnFidelius/room-climate-card/issues/new/choose" target="_blank" rel="noopener">Fehler melden oder Wunsch äußern</a><span>Room Climate Card ${RC_VERSION}</span></div>`;
+    // Sensorauswahl mit der Suche von Home Assistant
+    this.shadowRoot.querySelectorAll('.haf').forEach((el) => {
+      const i = Number(el.dataset.i), r = (this._config.rooms || [])[i] || {};
+      const f = document.createElement('ha-form');
+      f.hass = this._hass;
+      f.schema = RC_ROOM_SCHEMA;
+      f.computeLabel = (s) => RC_LABELS[s.name] || s.name;
+      f.data = r;
+      f.addEventListener('value-changed', (e) => {
+        e.stopPropagation();
+        const v = { ...r, ...e.detail.value };
+        Object.keys(v).forEach((x) => { if (v[x] === '' || v[x] === undefined || v[x] === null) delete v[x]; });
+        this._room(i, v, false);
       });
-      const find = panel.querySelector('.rc-find');
-      if (find) find.addEventListener('click', () => this._findRooms());
-      const sync = panel.querySelector('.rc-sync');
-      if (sync) sync.addEventListener('click', () => this._syncFloors());
+      el.appendChild(f);
     });
-    this._refresh();
+    this._bind();
+  }
+
+  // ---------- Ändern ----------
+  _setPath(path, v) {
+    const cfg = JSON.parse(JSON.stringify(this._config));
+    const ks = path.split('.');
+    let o = cfg;
+    ks.slice(0, -1).forEach((k) => { o[k] = rcIsObj(o[k]) ? o[k] : {}; o = o[k]; });
+    if (v === '' || v === undefined || v === null) delete o[ks[ks.length - 1]]; else o[ks[ks.length - 1]] = v;
+    this._config = cfg;
+    this._fire(); this._render();
+  }
+  _room(i, v, render = true) {
+    const l = [...(this._config.rooms || [])]; l[i] = v;
+    this._config = { ...this._config, rooms: l };
+    this._fire(); if (render) this._render();
+  }
+  _roomSet(i, k, v) {
+    const r = { ...((this._config.rooms || [])[i] || {}) };
+    if (v === '' || v === undefined || v === null || (Array.isArray(v) && !v.length)) delete r[k]; else r[k] = v;
+    this._room(i, r);
+  }
+  _floorSet(i, k, v) {
+    const l = [...(this._config.floors || [])], f = { ...(l[i] || {}) };
+    if (v === '' || v === undefined || v === null || v === false) delete f[k]; else f[k] = v;
+    l[i] = f; this._config = { ...this._config, floors: l };
+    this._fire(); this._render();
+  }
+
+  _bind() {
+    const q = (sel, ev, fn) => this.shadowRoot.querySelectorAll(sel).forEach((el) => el.addEventListener(ev, (e) => fn(el, e)));
+    const num = (el) => { const v = parseFloat(String(el.value).replace(',', '.')); return Number.isFinite(v) ? v : ''; };
+    q('[data-tab]', 'click', (el) => { this._tab = el.dataset.tab; this._fold = ''; this._render(); });
+    q('[data-fold]', 'click', (el) => { this._fold = this._fold === el.dataset.fold ? '' : el.dataset.fold; this._render(); });
+    q('[data-cfg]', 'click', (el) => this._setPath(el.dataset.cfg, el.hasAttribute('data-n') ? Number(el.dataset.v) : el.dataset.v));
+    q('[data-cfg-text]', 'change', (el) => this._setPath(el.dataset.cfgText, el.value.trim()));
+    q('[data-cfg-bool]', 'change', (el) => this._setPath(el.dataset.cfgBool, el.checked));
+    q('[data-cfg-num]', 'change', (el) => this._setPath(el.dataset.cfgNum, num(el)));
+    q('[data-field]', 'change', () => this._setPath('fields', [...this.shadowRoot.querySelectorAll('[data-field]')].filter((x) => x.checked).map((x) => x.dataset.field)));
+    q('[data-color]', 'click', (el) => this._setPath('accent_color', el.dataset.color));
+    q('[data-hue]', 'input', (el) => { const c = rcHue(el.value * 3.6), box = el.closest('.foldin'); box.querySelector('.hex s').style.background = c; box.querySelector('[data-hex]').value = c; });
+    q('[data-hue]', 'change', (el) => this._setPath('accent_color', rcHue(el.value * 3.6)));
+    q('[data-hex]', 'change', (el) => { const v = el.value.trim().replace(/^#?/, '#').toUpperCase(); if (rcColor(v) === v) this._setPath('accent_color', v); else el.value = rcColor(this._c.accent_color); });
+    q('[data-openrow]', 'click', (el) => { const k = el.dataset.openrow, i = Number(el.dataset.i); this._open[k] = this._open[k] === i ? -1 : i; this._fold = ''; this._render(); });
+    q('[data-room]', 'click', (el) => this._roomSet(Number(el.dataset.i), el.dataset.room, el.dataset.v));
+    q('[data-room-text]', 'change', (el) => this._roomSet(Number(el.dataset.i), el.dataset.roomText, el.value.trim()));
+    q('[data-room-num]', 'change', (el) => this._roomSet(Number(el.dataset.i), el.dataset.roomNum, num(el)));
+    q('[data-room-own]', 'change', (el) => { const i = Number(el.dataset.roomOwn); this._roomSet(i, 'fields', el.checked ? [...this._c.fields] : []); });
+    q('[data-room-field]', 'change', (el) => { const i = Number(el.dataset.i); this._roomSet(i, 'fields', [...this.shadowRoot.querySelectorAll(`[data-room-field][data-i="${i}"]`)].filter((x) => x.checked).map((x) => x.dataset.roomField)); });
+    q('[data-floor]', 'click', (el) => this._floorSet(Number(el.dataset.i), el.dataset.floor, el.dataset.floor === 'width' && el.dataset.v ? Number(el.dataset.v) : el.dataset.v));
+    q('[data-floor-text]', 'change', (el) => this._floorSet(Number(el.dataset.i), el.dataset.floorText, el.value.trim()));
+    q('[data-floor-bool]', 'change', (el) => this._floorSet(Number(el.dataset.i), el.dataset.floorBool, el.checked));
+    const pick = (el, v) => { const i = Number(el.dataset.i); if (el.dataset.pick === 'rooms' || el.dataset.pickText === 'rooms') this._roomSet(i, 'icon', v); else this._floorSet(i, 'icon', v); };
+    q('[data-pick]', 'click', (el) => pick(el, el.dataset.v));
+    q('[data-pick-text]', 'change', (el) => pick(el, el.value.trim()));
+    q('[data-del]', 'click', (el) => {
+      const k = el.dataset.del, l = [...(this._config[k] || [])]; l.splice(Number(el.dataset.i), 1);
+      this._config = { ...this._config, [k]: l }; this._open[k] = -1; this._fire(); this._render();
+    });
+    q('[data-new]', 'click', (el) => {
+      const k = el.dataset.new, l = [...(this._config[k] || []), k === 'rooms' ? {} : { name: '' }];
+      this._config = { ...this._config, [k]: l }; this._open[k] = l.length - 1; this._fire(); this._render();
+    });
+    q('[data-find]', 'click', () => this._findRooms());
+    q('[data-sync]', 'click', () => this._syncFloors());
+    q('.grip', 'pointerdown', (el, e) => this._drag(el, e));
+  }
+
+  // Verschieben per Griff (wie bei Shutter Plan)
+  _drag(grip, ev) {
+    ev.preventDefault();
+    const row = grip.closest('[data-row]'), list = row.parentElement, k = row.dataset.k;
+    grip.setPointerCapture(ev.pointerId);
+    row.classList.add('drag');
+    const move = (e) => {
+      const before = [...list.children].find((el) => el !== row && e.clientY < el.getBoundingClientRect().top + el.offsetHeight / 2);
+      if (before !== row.nextElementSibling) {
+        const rest = [...list.children].filter((el) => el !== row);
+        const at = before ? rest.indexOf(before) : rest.length;
+        rest.slice(0, at).forEach((el) => list.insertBefore(el, row));
+        rest.slice(at).reverse().forEach((el) => list.insertBefore(el, row.nextElementSibling));
+      }
+    };
+    const end = () => {
+      grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', end); grip.removeEventListener('pointercancel', end);
+      const old = this._config[k] || [];
+      const order = [...list.children].map((el) => Number(el.dataset.row));
+      this._config = { ...this._config, [k]: order.map((i) => old[i]) };
+      this._open[k] = -1; this._fire(); this._render();
+    };
+    grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
   }
 
   _findRooms() {
@@ -773,83 +955,13 @@ class RoomClimateCardEditor extends HTMLElement {
     const floors = [...(this._config.floors || [])];
     f.floors.forEach((x) => { if (!floors.find((y) => y.name === x.name)) floors.push(x); });
     this._config = { ...this._config, rooms: [...(this._config.rooms || []), ...f.rooms], floors };
-    this._open.rooms = -1;
-    this._renderList('rooms'); this._renderList('floors');
-    this._fire();
+    this._fire(); this._render();
   }
 
   _syncFloors() {
-    const c = rcMerge(RC_DEFAULTS, this._config);
-    const st = this._hass || {};
-    const names = rcGroup({ ...c, floors: [] }, (r) => (st.areas?.[r.area]?.floor_id ? st.floors?.[st.areas[r.area].floor_id]?.name : ''),
-      (n) => { const f = Object.values(st.floors || {}).find((x) => x.name === n); return f ? (f.level ?? 0) : undefined; }).map((g) => ({ name: g.name }));
     const old = this._config.floors || [];
-    this._config = { ...this._config, floors: names.map((n) => old.find((o) => o.name === n.name) || n) };
-    this._renderList('floors');
-    this._fire();
-  }
-
-  _refresh() {
-    if (this._main) {
-      this._main.hass = this._hass;
-      this._main.data = rcMerge(RC_DEFAULTS, this._config);
-    }
-    this._renderList('rooms'); this._renderList('floors');
-  }
-
-  _renderList(k) {
-    const panel = this.querySelector(`.rc-panel[data-k="${k}"]`);
-    if (!panel) return;
-    const wrap = panel.querySelector('.rc-list');
-    const list = this._config[k] || [];
-    wrap.innerHTML = '';
-    list.forEach((it, i) => {
-      const hs = this._hass;
-      const title = k === 'rooms' ? (it.name || hs?.areas?.[it.area]?.name || it.temperature || 'Neuer Raum') : (it.label || it.name || 'Neues Stockwerk');
-      const sub = k === 'rooms' ? (it.floor || '') : '';
-      const d = document.createElement('div');
-      d.className = `rc-item${this._open[k] === i ? ' open' : ''}`;
-      d.innerHTML = `<div class="rc-row"><div class="rc-title"><div class="rc-name"></div><div class="rc-sub"></div></div>
-        <button class="up" title="Nach oben" aria-label="Nach oben">↑</button><button class="dn" title="Nach unten" aria-label="Nach unten">↓</button>
-        <button class="ed" title="Bearbeiten" aria-label="Bearbeiten">✎</button><button class="rm" title="Entfernen" aria-label="Entfernen">✕</button></div><div class="rc-detail"></div>`;
-      d.querySelector('.rc-name').textContent = title;
-      d.querySelector('.rc-sub').textContent = sub;
-      const toggle = () => { this._open[k] = this._open[k] === i ? -1 : i; this._renderList(k); };
-      d.querySelector('.rc-title').addEventListener('click', toggle);
-      d.querySelector('.ed').addEventListener('click', toggle);
-      d.querySelector('.up').addEventListener('click', () => this._move(k, i, -1));
-      d.querySelector('.dn').addEventListener('click', () => this._move(k, i, 1));
-      d.querySelector('.rm').addEventListener('click', () => {
-        const l = [...(this._config[k] || [])]; l.splice(i, 1);
-        this._config = { ...this._config, [k]: l }; this._open[k] = -1; this._renderList(k); this._fire();
-      });
-      if (this._open[k] === i) {
-        const f = document.createElement('ha-form');
-        f.hass = this._hass;
-        f.schema = k === 'rooms' ? RC_ROOM_SCHEMA : RC_FLOOR_SCHEMA;
-        f.computeLabel = (s) => this._label(s);
-        f.data = it;
-        f.addEventListener('value-changed', (e) => {
-          e.stopPropagation();
-          const l = [...(this._config[k] || [])];
-          const v = { ...e.detail.value };
-          Object.keys(v).forEach((x) => { if (v[x] === '' || v[x] === undefined || (Array.isArray(v[x]) && !v[x].length)) delete v[x]; });
-          l[i] = v; this._config = { ...this._config, [k]: l }; this._fire();
-          d.querySelector('.rc-name').textContent = k === 'rooms' ? (v.name || hs?.areas?.[v.area]?.name || v.temperature || 'Neuer Raum') : (v.label || v.name || 'Neues Stockwerk');
-        });
-        d.querySelector('.rc-detail').appendChild(f);
-      }
-      wrap.appendChild(d);
-    });
-  }
-
-  _move(k, i, dir) {
-    const l = [...(this._config[k] || [])], j = i + dir;
-    if (j < 0 || j >= l.length) return;
-    [l[i], l[j]] = [l[j], l[i]];
-    this._config = { ...this._config, [k]: l };
-    if (this._open[k] === i) this._open[k] = j; else if (this._open[k] === j) this._open[k] = i;
-    this._renderList(k); this._fire();
+    this._config = { ...this._config, floors: this._floorNames().map((n) => old.find((o) => o.name === n) || { name: n }) };
+    this._fire(); this._render();
   }
 
   _fire() {
@@ -866,14 +978,57 @@ class RoomClimateCardEditor extends HTMLElement {
     };
     const out = { type: this._config.type || 'custom:room-climate-card' };
     for (const [k, v] of Object.entries(this._config)) {
-      if (k === 'type') continue;
+      if (k === 'type' || k === 'floors_per_row') continue;
       if (k === 'rooms' || k === 'floors') { if ((v || []).length) out[k] = v; continue; }
       const s = strip(v, RC_DEFAULTS[k]);
       if (s !== undefined) out[k] = s;
     }
+    this._last = JSON.stringify(out);
     this.dispatchEvent(new CustomEvent('config-changed', { detail: { config: out }, bubbles: true, composed: true }));
   }
 }
+
+const RC_LABELS = { area: 'Bereich in Home Assistant', temperature: 'Temperatursensor', humidity: 'Feuchtesensor', mold: 'Schimmelindikator', battery: 'Batterie' };
+const RC_ROOM_SCHEMA = [
+  { name: 'area', selector: { area: {} } },
+  { name: 'temperature', selector: { entity: { domain: 'sensor', device_class: 'temperature' } } },
+  { name: 'humidity', selector: { entity: { domain: 'sensor', device_class: 'humidity' } } },
+  { name: 'mold', selector: { entity: { domain: 'sensor' } } },
+  { name: 'battery', selector: { entity: { domain: 'sensor', device_class: 'battery' } } },
+];
+
+const RC_EDIT_CSS = `
+:host{display:block;font-size:14px;color:var(--primary-text-color);--soft:rgba(128,128,128,.14)}
+button{font:inherit;color:inherit;border:0;background:var(--soft);border-radius:12px;padding:8px 10px;cursor:pointer}
+button.sel{background:var(--acc);color:#000;font-weight:600}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;padding:3px;background:var(--soft);border-radius:16px;margin-bottom:10px}
+.tabs button{background:none;padding:8px 2px;font-size:13px}.tabs button.sel{background:var(--acc)}
+p{font-size:12px;color:var(--secondary-text-color);margin:8px 2px}
+em{display:block;font-style:normal;font-size:12px;color:var(--secondary-text-color);margin:10px 0 4px}
+.list{display:flex;flex-direction:column;gap:6px}
+.card{background:var(--soft);border-radius:16px;overflow:hidden}.card.pad{padding:10px 12px;margin-bottom:8px}.card.drag{background:color-mix(in srgb,var(--acc) 35%,transparent);box-shadow:0 6px 16px #0006}
+.line{display:flex;align-items:stretch}.grip{background:none;font-size:16px;letter-spacing:-3px;padding:0 10px;touch-action:none;cursor:grab;color:var(--secondary-text-color)}
+.main{flex:1;min-width:0;display:flex;align-items:center;gap:10px;background:none;text-align:left;padding:6px 10px 6px 0}
+.main>span:not(.mini){flex:1;min-width:0;display:flex;flex-direction:column}small{font-size:11px;color:var(--secondary-text-color)}
+.mini{width:32px;height:32px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--acc)}.mini img{width:32px;height:32px;object-fit:contain}
+.body{padding:0 12px 12px}
+.chips{display:flex;gap:4px}.chips button{flex:1;padding:8px 2px;font-size:13px}.chips.wrap{flex-wrap:wrap}.chips.wrap button{flex:none;padding:8px 12px}
+.sw{display:flex;align-items:center;gap:10px;padding:10px 0 2px;cursor:pointer}.sw span{flex:1}.sw input{position:absolute;opacity:0;width:0;height:0}
+.sw b{width:38px;height:22px;border-radius:22px;background:#80808066;position:relative;flex:none}.sw b::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:16px;background:#fff;transition:left .15s}
+.sw input:checked+b{background:var(--acc)}.sw input:checked+b::after{left:19px}.sw input:focus-visible+b{outline:2px solid var(--acc);outline-offset:2px}
+input[type=text],input[type=number]{box-sizing:border-box;width:100%;font:inherit;color:var(--primary-text-color);background:var(--soft);border:1px solid var(--divider-color);border-radius:10px;padding:8px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px}.num span{display:block;font-size:12px;color:var(--secondary-text-color);margin:6px 0 3px}
+.fold{width:100%;display:flex;align-items:center;gap:10px;margin-top:10px;text-align:left}.fold>span:first-child{flex:1}.fold s{width:22px;height:22px;border-radius:7px;flex:none}
+.foldin{padding:4px 0 2px}
+.swatches{display:grid;grid-template-columns:repeat(10,1fr);gap:4px;margin-top:8px}.swatches button{height:26px;min-width:0;padding:0;border-radius:7px}.swatches button.on{box-shadow:0 0 0 3px var(--primary-text-color)}
+.range{display:flex;align-items:center;gap:10px;margin-top:8px}.range input{flex:1}
+.range input.hue{-webkit-appearance:none;appearance:none;height:18px;border-radius:9px;background:linear-gradient(90deg,#f88,#ff8,#8f8,#8ff,#88f,#f8f,#f88)}.hue::-webkit-slider-thumb{-webkit-appearance:none;width:10px;height:26px;border-radius:5px;background:#fff;box-shadow:0 0 4px #0008}
+.hex{display:flex;gap:8px;align-items:center;margin-top:8px}.hex s{width:36px;height:36px;border-radius:10px;flex:none}
+.styles{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.styles button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;font-size:11px;color:var(--acc)}.styles button span{color:var(--primary-text-color)}.styles img{width:36px;height:36px;object-fit:contain}.styles button.sel span{color:#000}
+.syms{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:4px;max-height:220px;overflow-y:auto;margin-top:6px;color:var(--acc)}.syms button{padding:4px;height:44px;display:flex;align-items:center;justify-content:center}.syms img{width:34px;height:34px;object-fit:contain}.syms .auto{font-size:11px}
+.add{width:100%;margin-top:8px}.acts{display:grid;grid-template-columns:1fr;gap:4px;margin-top:12px}.del{color:var(--error-color,#c33)}
+.foot{display:flex;justify-content:space-between;gap:8px;margin-top:14px;font-size:12px;color:var(--secondary-text-color)}.foot a{color:inherit}
+`;
 
 if (!customElements.get('room-climate-card')) customElements.define('room-climate-card', RoomClimateCard);
 if (!customElements.get('room-climate-card-editor')) customElements.define('room-climate-card-editor', RoomClimateCardEditor);
