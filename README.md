@@ -16,7 +16,8 @@ Eine Home-Assistant-Karte für das Raumklima: Temperatur und Feuchte je Raum, na
 - Kacheln oder kompakte Liste, je Stockwerk gruppiert und auf-/zuklappbar; zugeklappt steht der Durchschnitt des Stockwerks in der Kopfzeile
 - Stockwerke kommen aus Home Assistant (Bereich → Etage), lassen sich aber je Raum überschreiben, umbenennen und sortieren; Räume ohne Etage (z. B. Terrasse) sammeln sich unter „Außen“
 - Standardwerte Temperatur und Feuchte; je Karte und je Raum zuschaltbar: Schimmelindikator, Taupunkt (aus Temperatur und Feuchte berechnet) und Batterie (Warnsymbol erst unter einer einstellbaren Schwelle)
-- Farblogik wählbar, auch je Raum: Komfortbereich (grün im Bereich, gelb knapp darüber, rot deutlich zu warm, hellblau knapp und blau deutlich zu kalt) oder Farbverlauf von kalt nach warm; Feuchte und Schimmelindikator mit eigener Ampel
+- Dezent als Standard: neutrale Kacheln, ein farbiger Punkt erscheint nur bei Abweichung vom Komfortbereich (gelb knapp darüber, rot deutlich zu warm, hellblau knapp und blau deutlich zu kalt); gleiches gilt für Feuchte und Schimmelindikator
+- Farblogik wählbar, auch je Raum: Dezent, Komfortbereich oder Farbverlauf (jeweils mit farbiger Kachel) oder keine Farben
 - Komfortbereich, Toleranzen und Schwellen für alle Räume einstellbar und je Raum überschreibbar
 - Verlauf im Pop-up mit Temperatur und Feuchte auf eigenen Achsen, Zeitraum 6 h, 24 h, 3 Tage oder 7 Tage; Tippen oder Ziehen im Diagramm zeigt die Werte an dieser Stelle
 - Info-Symbol erklärt die Farben, ohne dass Erklärtexte fest in der Karte stehen
@@ -56,7 +57,7 @@ rooms:
   - name: Terrasse
     floor: Außen
     icon: mdi:tree-outline
-    color_mode: gradient      # draußen sinnvoller als der Komfortbereich
+    color_mode: off           # draußen sind Komfortbereiche nicht sinnvoll
     hum_min: 0
     hum_max: 100
     temperature: sensor.terrasse_temperatur
@@ -79,7 +80,7 @@ rooms:
 | `name` | – | Titel; leer = ohne Titel |
 | `layout` | `tiles` | `tiles` (Kacheln) oder `list` (Liste) |
 | `columns` | `3` | Kacheln je Zeile (1 bis 6) |
-| `color_mode` | `comfort` | `comfort` (Komfortbereich) oder `gradient` (Farbverlauf nach Temperatur) |
+| `color_mode` | `subtle` | `subtle` (neutrale Kachel, Punkt bei Abweichung), `comfort` (Kachelfarbe nach Komfortbereich), `gradient` (Kachelfarbe als Verlauf nach Temperatur) oder `off` (keine Farben) |
 | `fields` | `[temperature, humidity]` | Angezeigte Werte: `temperature`, `humidity`, `mold`, `dewpoint`, `battery` |
 | `history_hours` | `24` | Zeitraum, mit dem das Verlauf-Pop-up startet |
 | `tap_action` | `popup` | `popup` (Verlauf), `more-info` (Details von Home Assistant) oder `none` |
@@ -102,7 +103,7 @@ Je Raum (`rooms`):
 | `icon` | Symbol |
 | `temperature`, `humidity`, `mold`, `battery` | Sensoren des Raums; alle optional außer mindestens einem |
 | `fields` | Angezeigte Werte nur für diesen Raum |
-| `color_mode` | `comfort` oder `gradient` nur für diesen Raum |
+| `color_mode` | `subtle`, `comfort`, `gradient` oder `off` nur für diesen Raum |
 | `temp_min`, `temp_max`, `hum_min`, `hum_max` | Komfortbereich nur für diesen Raum |
 
 Der Schimmelindikator ist der Wert des jeweiligen Sensors in Prozent; die Schwellen unter `mold` passen die Farben an dessen Skala an.

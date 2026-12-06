@@ -3,7 +3,7 @@
  * Temperatur, Feuchte, Schimmelindikator, Taupunkt und Batterie je Raum, mit Farblogik und Verlauf.
  * Erstellt mit Claude (Anthropic). MIT-Lizenz.
  */
-const RC_VERSION = '1.0.0';
+const RC_VERSION = '1.1.0';
 
 // Pastelltöne der Designfarben für Zustände, Linien und Akzente
 const RC_COL = {
@@ -19,7 +19,7 @@ const RC_FIELDS = {
 const RC_DEFAULTS = {
   name: '',
   layout: 'tiles',
-  color_mode: 'comfort',
+  color_mode: 'subtle',
   columns: 3,
   fields: ['temperature', 'humidity'],
   history_hours: 24,
@@ -89,7 +89,7 @@ function rcRoom(c, room) {
     name: o.name || '',
     icon: o.icon || 'mdi:home-thermometer-outline',
     fields: Array.isArray(o.fields) && o.fields.length ? o.fields : c.fields,
-    mode: o.color_mode === 'gradient' || o.color_mode === 'comfort' ? o.color_mode : c.color_mode,
+    mode: ['gradient', 'comfort', 'subtle', 'off'].includes(o.color_mode) ? o.color_mode : c.color_mode,
     tmin: num('temp_min', c.comfort.temp_min), tmax: num('temp_max', c.comfort.temp_max), ttol: c.comfort.temp_tol,
     hmin: num('hum_min', c.comfort.hum_min), hmax: num('hum_max', c.comfort.hum_max), htol: c.comfort.hum_tol,
     gmin: c.gradient.min, gmax: c.gradient.max,
@@ -128,7 +128,7 @@ function rcFind(hass, known = []) {
     const a = areas[aid];
     const n = (used[aid] = (used[aid] || 0) + 1);
     const r = { name: n > 1 ? `${a.name} ${n}` : a.name, area: aid, temperature: e };
-    if (!a.floor_id || !floors[a.floor_id]) Object.assign(r, { floor: 'Außen', color_mode: 'gradient', hum_min: 0, hum_max: 100 });
+    if (!a.floor_id || !floors[a.floor_id]) Object.assign(r, { floor: 'Außen', color_mode: 'off', hum_min: 0, hum_max: 100 });
     const h = sib(e, 'humidity'); if (h) r.humidity = h;
     const m = sib(e, null, /schimmel|mold/); if (m) r.mold = m;
     const b = sib(e, 'battery'); if (b) r.battery = b;
@@ -252,6 +252,7 @@ class RoomClimateCard extends HTMLElement {
       hc: Number.isFinite(h) ? rcHumColor(h, s) : RC_COL.off,
       mc: Number.isFinite(m) ? rcMoldColor(m, this._c) : RC_COL.off,
       lowBat: Number.isFinite(b) && b <= this._c.battery_warn,
+      full: s.mode === 'comfort' || s.mode === 'gradient', dots: s.mode === 'subtle',
     };
   }
 
@@ -297,11 +298,16 @@ class RoomClimateCard extends HTMLElement {
     const c = this._c, k = c.comfort;
     const sw = (col, t) => `<div class="lz"><span class="lf" style="background:${col}"></span><span>${t}</span></div>`;
     const u = '°C';
-    const modus = c.color_mode === 'gradient'
-      ? `${sw(RC_COL.cold, `Farbverlauf von ${c.gradient.min} ${u} (blau) bis ${c.gradient.max} ${u} (rot)`)}`
-      : `${sw(RC_COL.ok, `Im Komfortbereich (${k.temp_min} bis ${k.temp_max} ${u})`)}${sw(RC_COL.warn, `Knapp darüber (bis ${k.temp_tol} ${u})`)}${sw(RC_COL.hot, 'Deutlich zu warm')}${sw(RC_COL.cool, 'Knapp darunter')}${sw(RC_COL.cold, 'Deutlich zu kalt')}`;
-    return `<div class="leg"><div class="lt">Kachelfarbe: Temperatur</div>${modus}
-      <div class="lt">Feuchte, Schimmel</div>${sw(RC_COL.ok, `Feuchte ${k.hum_min} bis ${k.hum_max} %`)}${sw(RC_COL.warn, 'Knapp darüber, Schimmelindikator ab ' + c.mold.warn + ' %')}${sw(RC_COL.hot, 'Deutlich zu feucht, Schimmelindikator ab ' + c.mold.crit + ' %')}${sw(RC_COL.cold, 'Zu trocken')}
+    const dot = (col, t) => `<div class="lz"><span class="lf" style="background:${col};border-radius:50%"></span><span>${t}</span></div>`;
+    const full = c.color_mode === 'comfort' || c.color_mode === 'gradient';
+    const modus = c.color_mode === 'off' ? '<div class="lh">Keine Farben aktiv.</div>'
+      : c.color_mode === 'gradient'
+        ? sw(RC_COL.cold, `Farbverlauf von ${c.gradient.min} ${u} (blau) bis ${c.gradient.max} ${u} (rot)`)
+        : full
+          ? `${sw(RC_COL.ok, `Im Komfortbereich (${k.temp_min} bis ${k.temp_max} ${u})`)}${sw(RC_COL.warn, `Knapp darüber (bis ${k.temp_tol} ${u})`)}${sw(RC_COL.hot, 'Deutlich zu warm')}${sw(RC_COL.cool, 'Knapp darunter')}${sw(RC_COL.cold, 'Deutlich zu kalt')}`
+          : `<div class="lh">Kein Punkt = im Komfortbereich (${k.temp_min} bis ${k.temp_max} ${u}).</div>${dot(RC_COL.warn, `Knapp darüber (bis ${k.temp_tol} ${u})`)}${dot(RC_COL.hot, 'Deutlich zu warm')}${dot(RC_COL.cool, 'Knapp darunter')}${dot(RC_COL.cold, 'Deutlich zu kalt')}`;
+    return `<div class="leg"><div class="lt">Temperatur</div>${modus}
+      ${c.color_mode === 'off' ? '' : `<div class="lt">Feuchte, Schimmel</div>${[[RC_COL.ok, `Feuchte ${k.hum_min} bis ${k.hum_max} %`], [RC_COL.warn, 'Knapp darüber, Schimmelindikator ab ' + c.mold.warn + ' %'], [RC_COL.hot, 'Deutlich zu feucht, Schimmelindikator ab ' + c.mold.crit + ' %'], [RC_COL.cold, 'Zu trocken']].filter((x) => full || x[0] !== RC_COL.ok).map((x) => (full ? sw : dot)(x[0], x[1])).join('')}`}
       <div class="lt">Hinweis</div><div class="lh">Komfortbereiche lassen sich je Raum im Editor ändern. Antippen öffnet den Verlauf.</div></div>`;
   }
 
@@ -322,10 +328,14 @@ class RoomClimateCard extends HTMLElement {
 
   _v(x) { return Number.isFinite(x); }
 
+  // Dezenter Modus: nur Abweichungen vom Komfortbereich bekommen einen Punkt
+  _dot(x, col) { return x.dots && col && col !== RC_COL.ok && col !== RC_COL.off ? `<span class="dot" style="background:${col}"></span>` : ''; }
+  _bg(x, col) { return x.full && col ? ` style="background:${col}"` : ''; }
+
   _pills(x) {
     const p = [];
-    if (x.showH) p.push(`<span class="pl" style="background:${x.hc}">${this._v(x.h) ? `${this._fmt(x.h, 0)} ${rcEsc(x.hU)}` : '–'}</span>`);
-    if (x.showM) p.push(`<span class="pl" style="background:${x.mc}" title="Schimmelindikator">${this._icon('mdi:mushroom-outline', 12)} ${this._v(x.m) ? `${this._fmt(x.m, 0)} %` : '–'}</span>`);
+    if (x.showH) p.push(`<span class="pl"${this._bg(x, x.hc)}>${this._dot(x, x.hc)}${this._v(x.h) ? `${this._fmt(x.h, 0)} ${rcEsc(x.hU)}` : '–'}</span>`);
+    if (x.showM) p.push(`<span class="pl"${this._bg(x, x.mc)} title="Schimmelindikator">${this._dot(x, x.mc)}${this._icon('mdi:mushroom-outline', 12)} ${this._v(x.m) ? `${this._fmt(x.m, 0)} %` : '–'}</span>`);
     if (x.showD) p.push(`<span class="pl neutral" title="Taupunkt">${this._icon('mdi:water-thermometer-outline', 12)} ${this._v(x.dp) ? `${this._fmt(x.dp)} °C` : '–'}</span>`);
     return p.join('');
   }
@@ -336,16 +346,16 @@ class RoomClimateCard extends HTMLElement {
 
   _tile(x) {
     const tv = x.showT ? (this._v(x.t) ? `${this._fmt(x.t)}<small>${rcEsc(x.tU)}</small>` : '–') : '';
-    return `<div class="t tap${this._v(x.t) ? '' : ' na'}" data-act="room" data-r="${x.i}" style="background:${x.showT ? x.tc : RC_COL.off}" role="button" tabindex="0">
-      <div class="tk"><span class="ti">${this._icon(x.s.icon, 16)}</span><span class="tn ell">${rcEsc(x.name)}</span>${this._bat(x)}</div>
-      <div class="tv">${tv}</div><div class="tx">${this._pills(x)}</div></div>`;
+    return `<div class="t tap${this._v(x.t) ? '' : ' na'}${x.full ? ' col' : ''}" data-act="room" data-r="${x.i}"${this._bg(x, x.showT ? x.tc : RC_COL.off)} role="button" tabindex="0">
+      <div class="tk"><span class="ti">${this._icon(x.s.icon, 26)}</span>${this._bat(x)}</div><div class="tn ell">${rcEsc(x.name)}</div>
+      <div class="tv">${x.showT ? this._dot(x, x.tc) : ''}${tv}</div><div class="tx">${this._pills(x)}</div></div>`;
   }
 
   _row(x) {
     const tv = x.showT ? (this._v(x.t) ? `${this._fmt(x.t)} ${rcEsc(x.tU)}` : '–') : '';
     return `<div class="z tap${this._v(x.t) ? '' : ' na'}" data-act="room" data-r="${x.i}" role="button" tabindex="0">
-      <span class="zd" style="background:${x.showT ? x.tc : RC_COL.off}">${this._icon(x.s.icon, 16)}</span>
-      <span class="zn ell">${rcEsc(x.name)}${this._bat(x)}</span><span class="zt">${tv}</span><span class="zp">${this._pills(x)}</span></div>`;
+      <span class="zd${x.full ? ' col' : ''}"${this._bg(x, x.showT ? x.tc : RC_COL.off)}>${this._icon(x.s.icon, 22)}</span>
+      <span class="zn ell">${rcEsc(x.name)}${this._bat(x)}</span><span class="zt">${x.showT ? this._dot(x, x.tc) : ''}${tv}</span><span class="zp">${this._pills(x)}</span></div>`;
   }
 
   // ---------- Bedienung ----------
@@ -534,21 +544,23 @@ const RC_CSS = `
   .fc { margin-left:auto; display:flex; opacity:.7; }
   .fk .fn + .fs { margin-left:auto; } .fk .fs:empty { display:none; }
   .grid { display:grid; grid-template-columns:repeat(var(--cols,3), minmax(0,1fr)); gap:6px; margin:2px 0 4px; }
-  .t { border-radius:12px; padding:8px 9px; color:#000; display:flex; flex-direction:column; gap:2px; min-height:92px; box-sizing:border-box; min-width:0; }
+  .t { border-radius:12px; padding:9px 10px; background:var(--secondary-background-color, #EDEDED); color:var(--primary-text-color); display:flex; flex-direction:column; gap:3px; min-height:104px; box-sizing:border-box; min-width:0; }
+  .t.col { color:#000; }
   .t.na { opacity:.6; }
-  .tk { display:flex; align-items:center; gap:4px; font-size:11px; min-height:18px; }
-  .tn { flex:1; font-weight:500; } .ti { display:flex; flex:none; }
+  .tk { display:flex; align-items:center; justify-content:space-between; min-height:26px; }
+  .tn { font-size:12px; font-weight:500; line-height:1.2; } .ti { display:flex; flex:none; color:var(--acc); } .t.col .ti, .zd.col { color:#000; }
   .bat { display:flex; flex:none; }
-  .tv { font-size:22px; font-weight:500; line-height:1.15; font-variant-numeric:tabular-nums; white-space:nowrap; min-height:26px; }
+  .tv { display:flex; align-items:center; gap:5px; font-size:22px; font-weight:500; line-height:1.15; font-variant-numeric:tabular-nums; white-space:nowrap; min-height:26px; }
   .tv small { font-size:11px; font-weight:400; margin-left:2px; }
+  .dot { width:9px; height:9px; border-radius:50%; flex:none; box-shadow:0 0 0 1px rgba(0,0,0,.18); }
   .tx { display:flex; flex-wrap:wrap; gap:3px; margin-top:auto; }
-  .pl { display:inline-flex; align-items:center; gap:2px; background:rgba(255,255,255,.55); color:#000; border-radius:8px; padding:1px 6px; box-shadow:inset 0 0 0 1px rgba(0,0,0,.14); font-size:11px; font-variant-numeric:tabular-nums; white-space:nowrap; }
-  .pl.neutral { background:rgba(255,255,255,.55); }
+  .pl { display:inline-flex; align-items:center; gap:3px; background:var(--card-background-color, #fff); color:var(--primary-text-color); border-radius:8px; padding:1px 6px; box-shadow:inset 0 0 0 1px var(--divider-color); font-size:11px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .t.col .pl { color:#000; background:rgba(255,255,255,.55); box-shadow:inset 0 0 0 1px rgba(0,0,0,.14); }
   .liste { display:flex; flex-direction:column; margin:0 0 4px; }
-  .z { display:grid; grid-template-columns:28px minmax(0,1fr) auto auto; gap:8px; align-items:center; padding:5px 0; border-top:1px solid var(--divider-color); min-height:36px; }
+  .z { display:grid; grid-template-columns:34px minmax(0,1fr) auto auto; gap:8px; align-items:center; padding:5px 0; border-top:1px solid var(--divider-color); min-height:36px; }
   .z:first-child { border-top:none; }
-  .zd { width:28px; height:28px; border-radius:8px; display:flex; align-items:center; justify-content:center; color:#000; }
-  .zn { display:flex; align-items:center; gap:4px; font-size:13px; } .zt { font-size:14px; font-weight:500; min-width:62px; text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .zd { width:34px; height:34px; border-radius:9px; display:flex; align-items:center; justify-content:center; background:var(--secondary-background-color, #EDEDED); color:var(--acc); }
+  .zn { display:flex; align-items:center; gap:4px; font-size:13px; } .zt { display:flex; align-items:center; justify-content:flex-end; gap:5px; font-size:14px; font-weight:500; min-width:62px; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .zp { display:flex; gap:3px; min-width:46px; justify-content:flex-end; flex-wrap:wrap; }
   .z.na { opacity:.6; }
 `;
@@ -588,7 +600,7 @@ const RC_SCHEMA = [
   { name: 'name', selector: { text: {} } },
   { type: 'grid', name: '', schema: [
     { name: 'layout', selector: { select: { mode: 'dropdown', options: RC_OPT([['tiles', 'Kacheln'], ['list', 'Liste']]) } } },
-    { name: 'color_mode', selector: { select: { mode: 'dropdown', options: RC_OPT([['comfort', 'Komfortbereich'], ['gradient', 'Farbverlauf']]) } } },
+    { name: 'color_mode', selector: { select: { mode: 'dropdown', options: RC_OPT([['subtle', 'Dezent (Punkt bei Abweichung)'], ['comfort', 'Komfortbereich (Kachelfarbe)'], ['gradient', 'Farbverlauf (Kachelfarbe)'], ['off', 'Keine Farben']]) } } },
   ] },
   { name: 'fields', selector: { select: { multiple: true, mode: 'list', options: RC_OPT(Object.entries(RC_FIELDS)) } } },
   { type: 'grid', name: '', schema: [
@@ -623,7 +635,7 @@ const RC_ROOM_SCHEMA = [
   { name: 'mold', selector: { entity: { domain: 'sensor' } } },
   { name: 'battery', selector: { entity: { domain: 'sensor', device_class: 'battery' } } },
   { name: 'fields', selector: { select: { multiple: true, mode: 'list', options: RC_OPT(Object.entries(RC_FIELDS)) } } },
-  { name: 'color_mode', selector: { select: { mode: 'dropdown', options: RC_OPT([['', 'Standard der Karte'], ['comfort', 'Komfortbereich'], ['gradient', 'Farbverlauf']]) } } },
+  { name: 'color_mode', selector: { select: { mode: 'dropdown', options: RC_OPT([['', 'Standard der Karte'], ['subtle', 'Dezent'], ['comfort', 'Komfortbereich'], ['gradient', 'Farbverlauf'], ['off', 'Keine Farben']]) } } },
   { type: 'grid', name: '', schema: [
     { name: 'temp_min', selector: { number: { step: 0.5, mode: 'box' } } }, { name: 'temp_max', selector: { number: { step: 0.5, mode: 'box' } } },
     { name: 'hum_min', selector: { number: { mode: 'box' } } }, { name: 'hum_max', selector: { number: { mode: 'box' } } },
