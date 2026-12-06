@@ -11,13 +11,18 @@ Eine Home-Assistant-Karte für das Raumklima: Temperatur und Feuchte je Raum, na
 
 <img src="docs/vorschau.png" width="100%" alt="Vorschau hell und dunkel">
 
+Stockwerke nebeneinander und Listendarstellung:
+
+<img src="docs/vorschau-nebeneinander.png" width="70%" alt="Stockwerke nebeneinander"> <img src="docs/vorschau-liste.png" width="28%" alt="Liste">
+
 ## Funktionen
 
-- Kacheln oder kompakte Liste, je Stockwerk gruppiert und auf-/zuklappbar; zugeklappt steht der Durchschnitt des Stockwerks in der Kopfzeile
+- Flache Kacheln (Standard 2 je Reihe) oder kompakte Liste, je Stockwerk gruppiert und auf-/zuklappbar; die Stockwerke lassen sich auch nebeneinander anzeigen; zugeklappt steht der Durchschnitt des Stockwerks in der Kopfzeile
 - Stockwerke kommen aus Home Assistant (Bereich → Etage), lassen sich aber je Raum überschreiben, umbenennen und sortieren; Räume ohne Etage (z. B. Terrasse) sammeln sich unter „Außen“
 - Standardwerte Temperatur und Feuchte; je Karte und je Raum zuschaltbar: Schimmelindikator, Taupunkt (aus Temperatur und Feuchte berechnet) und Batterie (Warnsymbol erst unter einer einstellbaren Schwelle)
-- Dezent als Standard: neutrale Kacheln, ein farbiger Punkt erscheint nur bei Abweichung vom Komfortbereich (gelb knapp darüber, rot deutlich zu warm, hellblau knapp und blau deutlich zu kalt); gleiches gilt für Feuchte und Schimmelindikator
-- Farblogik wählbar, auch je Raum: Dezent, Komfortbereich oder Farbverlauf (jeweils mit farbiger Kachel) oder keine Farben
+- 3D-Symbole je Raum aus den [Smart-Home-Icons](https://github.com/LinnFidelius/smart-home-icons) (ab 1.6.0), passend zum Raumnamen automatisch gewählt, auf Wunsch abschaltbar; ohne die Smart-Home-Icons erscheint ein einfaches Symbol aus Home Assistant
+- Dezent als Standard: neutrale Kacheln, ein farbiger Streifen am Rand zeigt den Zustand (grün im Komfortbereich, gelb knapp darüber, rot deutlich zu warm, hellblau knapp und blau deutlich zu kalt); gleiches gilt für Feuchte und Schimmelindikator
+- Farblogik wählbar, auch je Raum: Streifen, Komfortbereich oder Farbverlauf (jeweils mit farbiger Kachel) oder keine Farben
 - Komfortbereich, Toleranzen und Schwellen für alle Räume einstellbar und je Raum überschreibbar
 - Verlauf im Pop-up mit Temperatur und Feuchte auf eigenen Achsen, Zeitraum 6 h, 24 h, 3 Tage oder 7 Tage; Tippen oder Ziehen im Diagramm zeigt die Werte an dieser Stelle
 - Info-Symbol erklärt die Farben, ohne dass Erklärtexte fest in der Karte stehen
@@ -48,6 +53,8 @@ Im Karteneditor unter „Räume“ auf „Räume aus Home Assistant übernehmen�
 type: custom:room-climate-card
 name: Raumklima
 fields: [temperature, humidity, mold, battery]
+floor_layout: stacked        # side = Stockwerke nebeneinander
+columns: 2
 floors:
   - { name: Außen }
   - { name: OG }
@@ -56,7 +63,7 @@ floors:
 rooms:
   - name: Terrasse
     floor: Außen
-    icon: mdi:tree-outline
+    icon: shi:terrasse
     color_mode: off           # draußen sind Komfortbereiche nicht sinnvoll
     hum_min: 0
     hum_max: 100
@@ -64,7 +71,7 @@ rooms:
     humidity: sensor.terrasse_luftfeuchtigkeit
   - name: Wohnzimmer
     area: wohnzimmer          # Stockwerk kommt aus Home Assistant
-    icon: mdi:sofa-outline
+    icon: shi:sofa
     temp_min: 20
     temp_max: 23
     temperature: sensor.wohnzimmer_temperatur
@@ -79,12 +86,15 @@ rooms:
 |---|---|---|
 | `name` | – | Titel; leer = ohne Titel |
 | `layout` | `tiles` | `tiles` (Kacheln) oder `list` (Liste) |
-| `columns` | `3` | Kacheln je Zeile (1 bis 6) |
-| `color_mode` | `subtle` | `subtle` (neutrale Kachel, Punkt bei Abweichung), `comfort` (Kachelfarbe nach Komfortbereich), `gradient` (Kachelfarbe als Verlauf nach Temperatur) oder `off` (keine Farben) |
+| `columns` | `2` | Kacheln je Zeile (1 bis 4) |
+| `show_icons` | `true` | 3D-Symbole je Raum anzeigen |
+| `floor_layout` | `stacked` | `stacked` (Stockwerke untereinander) oder `side` (nebeneinander; dann je Stockwerk eine Kachelspalte) |
+| `floors_per_row` | `2` | Bei `side`: Stockwerke je Reihe (1 bis 4) |
+| `color_mode` | `subtle` | `subtle` (neutrale Kachel, Streifen am Rand), `comfort` (Kachelfarbe nach Komfortbereich), `gradient` (Kachelfarbe als Verlauf nach Temperatur) oder `off` (keine Farben) |
 | `fields` | `[temperature, humidity]` | Angezeigte Werte: `temperature`, `humidity`, `mold`, `dewpoint`, `battery` |
 | `history_hours` | `24` | Zeitraum, mit dem das Verlauf-Pop-up startet |
 | `tap_action` | `popup` | `popup` (Verlauf), `more-info` (Details von Home Assistant) oder `none` |
-| `accent_color` | `#5B9BD5` | Hervorhebungsfarbe (Symbole, aktiver Zeitraum, Temperaturlinie) |
+| `accent_color` | `#5B9BD5` | Hervorhebungsfarbe (Stockwerkssymbole, aktiver Zeitraum, Temperaturlinie); im Editor per Farbnamen wählbar, per YAML auch als Hex-Wert |
 | `show_info` | `true` | Info-Symbol mit Farberklärung |
 | `comfort` | – | `temp_min` 19, `temp_max` 24, `temp_tol` 1,5 (°C), `hum_min` 40, `hum_max` 60, `hum_tol` 5 (%) |
 | `gradient` | – | `min` 15 (blau) und `max` 28 (rot) in °C |
@@ -100,7 +110,7 @@ Je Raum (`rooms`):
 | `name` | Anzeigename (sonst Name des Bereichs) |
 | `area` | Bereich in Home Assistant; liefert das Stockwerk |
 | `floor` | Stockwerk, überschreibt den Bereich (z. B. `Außen`) |
-| `icon` | Symbol |
+| `icon` | Symbol: `shi:<name>` (3D aus den Smart-Home-Icons, z. B. `shi:sofa`) oder ein Home-Assistant-Symbol wie `mdi:sofa`; leer = automatisch nach Raumname |
 | `temperature`, `humidity`, `mold`, `battery` | Sensoren des Raums; alle optional außer mindestens einem |
 | `fields` | Angezeigte Werte nur für diesen Raum |
 | `color_mode` | `subtle`, `comfort`, `gradient` oder `off` nur für diesen Raum |
