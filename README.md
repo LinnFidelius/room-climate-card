@@ -11,26 +11,30 @@ Eine Home-Assistant-Karte für das Raumklima: Temperatur und Feuchte je Raum, na
 
 <img src="docs/vorschau.png" width="100%" alt="Vorschau hell und dunkel">
 
-Stockwerke nebeneinander und Listendarstellung:
+Breite Ansicht mit Favoriten oben und Stockwerken fortlaufend in der Reihe:
 
 <img src="docs/vorschau-breit.png" width="100%" alt="Breite Ansicht mit 5 Kacheln je Zeile">
 
-<img src="docs/vorschau-liste.png" width="32%" alt="Liste"> <img src="docs/vorschau-editor.png" width="64%" alt="Editor">
+<img src="docs/vorschau-liste.png" width="48%" alt="Stockwerke untereinander"> <img src="docs/vorschau-editor.png" width="48%" alt="Editor mit Symbolauswahl">
 
 ## Funktionen
 
-- Flache Kacheln (Standard 2 je Reihe) oder kompakte Liste, je Stockwerk gruppiert und auf-/zuklappbar; Stockwerke rücken nebeneinander, wenn sie zusammen in eine Zeile passen (Breite je Stockwerk einstellbar); der Auf-/Zu-Zustand wird je Gerät gemerkt; zugeklappt steht der Durchschnitt des Stockwerks in der Kopfzeile
-- Stockwerke kommen aus Home Assistant (Bereich → Etage), lassen sich aber je Raum überschreiben, umbenennen und sortieren; Räume ohne Etage (z. B. Terrasse) sammeln sich unter „Außen“
+- Felder je Zeile 1 bis 6: bei 1 oder 2 flache Zeilen, ab 3 Kacheln; auf schmalen Bildschirmen automatisch weniger, damit nichts abgeschnitten wird
+- Stockwerke fortlaufend in der Reihe (Standard): ein Stockwerk setzt die Reihe des vorigen fort, jedes behält einen eigenen Rahmen mit Namen und Durchschnitt; Teile über mehrere Zeilen werden zu einem Rahmen verbunden; Rahmenfarben wechselnd oder einheitlich; wahlweise Stockwerke untereinander in voller Breite
+- Je Stockwerk einstellbar: Reihenfolge, Anzeigename, Felder je Zeile, Rahmenfarbe (per Namen), unvollständige Zeile unten oder oben rechts, letzte Zeile links- oder rechtsbündig, Beginn in neuer Zeile, Symbol neben dem Namen
+- Stockwerke auf-/zuklappbar, zugeklappt bleibt ein Feld mit dem Durchschnitt; der Zustand wird je Gerät gemerkt
+- Favoriten (farbig hervorgehoben, Farbe und Stärke einstellbar): ganz oben in einem eigenen Bereich mit eigener Zahl Felder je Zeile oder oben in ihrem Stockwerk; je Favorit wählbar, ob er im Favoritenbereich steht bzw. zugeklappt sichtbar bleibt; die Leiste „Alle Räume“ klappt dann die Stockwerke
+- Kopfzeile mit Symbol, Titel und Zusammenfassung (Durchschnitt und Zahl der Räume außerhalb des Komfortbereichs); Antippen klappt wahlweise nichts, nur die Favoriten oder alles darunter
+- Stockwerke kommen aus Home Assistant (Bereich → Etage), lassen sich aber je Raum überschreiben; Räume ohne Etage (z. B. Terrasse) sammeln sich unter „Außen“
 - Standardwerte Temperatur und Feuchte; je Karte und je Raum zuschaltbar: Schimmelindikator, Taupunkt (aus Temperatur und Feuchte berechnet) und Batterie (Warnsymbol erst unter einer einstellbaren Schwelle)
-- Symbole je Raum (3D, 2D, Icon oder Linie) aus den [Smart-Home-Icons](https://github.com/LinnFidelius/smart-home-icons) (ab 1.6.0), passend zum Raumnamen automatisch gewählt, auf Wunsch abschaltbar; ohne die Smart-Home-Icons erscheint ein einfaches Symbol aus Home Assistant
-- Dezent als Standard: neutrale Kacheln, ein farbiger Streifen an Temperatur und Feuchte zeigt den Zustand (grün im Komfortbereich, gelb knapp darüber, rot deutlich zu warm, hellblau knapp und blau deutlich zu kalt); gleiches gilt für Feuchte und Schimmelindikator
-- Farblogik wählbar, auch je Raum: Streifen, Komfortbereich oder Farbverlauf (jeweils mit farbiger Kachel) oder keine Farben
+- Symbole aus den [Smart-Home-Icons](https://github.com/LinnFidelius/smart-home-icons) (ab 1.6.0) in sieben Formen: 3D, 3D mit Sockel, 2D, 2D mit Sockel, Icon, Icon mit Sockel, Linie; Form für die Karte und je Raum bzw. Stockwerk wählbar, die Auswahl zeigt je Form einen eigenen Reiter; ohne Auswahl passend zum Raumnamen; abschaltbar
+- Dezent als Standard: neutrale Felder, ein farbiger Streifen an Temperatur und Feuchte zeigt den Zustand (grün im Komfortbereich, gelb knapp darüber, rot deutlich zu warm, hellblau knapp und blau deutlich zu kalt); gleiches gilt für Feuchte und Schimmelindikator
+- Farblogik wählbar, auch je Raum: Streifen, Komfortbereich oder Farbverlauf (jeweils mit farbigem Feld) oder keine Farben
 - Komfortbereich, Toleranzen und Schwellen für alle Räume einstellbar und je Raum überschreibbar
 - Verlauf im Pop-up mit Temperatur und Feuchte auf eigenen Achsen, Zeitraum 6 h, 24 h, 3 Tage oder 7 Tage; Tippen oder Ziehen im Diagramm zeigt die Werte an dieser Stelle
 - Info-Symbol erklärt die Farben, ohne dass Erklärtexte fest in der Karte stehen
-- Räume lassen sich im Editor aus Home Assistant übernehmen (Temperatursensoren mit Bereich samt Feuchte, Schimmel und Batterie desselben Geräts)
-- Heller und dunkler Modus, ruhige Darstellung ohne springende Elemente: Werte werden an Ort und Stelle aktualisiert
-- Grafischer Editor mit Reitern (Räume, Stockwerke, Werte, Anzeige), Symbolauswahl, Farbauswahl aus der Palette und Entitätssuche von Home Assistant
+- Ruhige Darstellung: Werte werden an Ort und Stelle aktualisiert, Antippen beim Scrollen öffnet nichts
+- Grafischer Editor wie bei Shutter Plan: Reiter (Räume, Stockwerke, Werte, Anzeige), aufklappbare Gruppen mit Zusammenfassung und (i)-Erklärungen, Listen mit Griff zum Verschieben, Entfernen mit Rückgängig, Farbauswahl aus der Palette, Stärke per Slider oder Zahl, Entitätssuche von Home Assistant und Übernahme der Räume aus Home Assistant
 
 ## Installation über den Marketplace
 
@@ -47,6 +51,8 @@ Mit HACS vor 2026.11 genauso über „Benutzerdefinierte Repositories“.
 
 Neue Versionen erscheinen als GitHub-Release. Der Marketplace zeigt sie als Update an; nach dem Aktualisieren die App bzw. den Browser neu laden.
 
+Ab 1.4.0 entfallen `layout` (eine Liste wird zu flachen Zeilen) und `floors.width` (ersetzt durch `cols`); ältere Einstellungen funktionieren weiter und werden beim nächsten Speichern im Editor umgestellt.
+
 ## Schnellstart
 
 Im Karteneditor unter „Räume“ auf „Räume aus Home Assistant übernehmen“ tippen und danach Namen, Symbole und Reihenfolge anpassen. Alternativ per YAML:
@@ -56,12 +62,13 @@ type: custom:room-climate-card
 name: Raumklima
 fields: [temperature, humidity, mold, battery]
 floor_layout: flow           # stacked = Stockwerke untereinander
-columns: 2
+columns: 3
+fav_place: top
 floors:
-  - { name: Außen }
+  - { name: Außen, cols: 3 }
   - { name: OG }
-  - { name: EG }
-  - { name: Keller, width: 3, new_row: true }
+  - { name: EG, color: '#C6E0B4' }
+  - { name: Keller, new_row: true, right: true }
 rooms:
   - name: Terrasse
     floor: Außen
@@ -74,6 +81,8 @@ rooms:
   - name: Wohnzimmer
     area: wohnzimmer          # Stockwerk kommt aus Home Assistant
     icon: shi:sofa
+    icon_style: 2d            # Form nur für diesen Raum
+    favorite: true
     temp_min: 20
     temp_max: 23
     temperature: sensor.wohnzimmer_temperatur
@@ -87,22 +96,33 @@ rooms:
 | Option | Standard | Beschreibung |
 |---|---|---|
 | `name` | – | Titel; leer = ohne Titel |
-| `layout` | `tiles` | `tiles` (Kacheln) oder `list` (Liste) |
-| `columns` | `2` | Kacheln je Zeile (1 bis 6; Liste: Spalten). Auf schmalen Bildschirmen automatisch weniger |
-| `show_icons` | `true` | 3D-Symbole je Raum anzeigen |
-| `icon_style` | `3d-frei` | Symbolstil: `3d-frei`, `3d` (mit Sockel), `2d-frei`, `2d` (mit Sockel), `icon-frei`, `linie` |
-| `floor_layout` | `flow` | `flow` (Stockwerke rücken nebeneinander, wenn sie zusammen in eine Zeile passen) oder `stacked` (untereinander) |
-| `color_mode` | `subtle` | `subtle` (neutrale Kachel, Streifen am Rand), `comfort` (Kachelfarbe nach Komfortbereich), `gradient` (Kachelfarbe als Verlauf nach Temperatur) oder `off` (keine Farben) |
+| `columns` | `2` | Felder je Zeile (1 bis 6); 1 oder 2 = flache Zeilen, ab 3 Kacheln. Auf schmalen Bildschirmen automatisch weniger |
+| `head_tap` | `all` | Antippen der Kopfzeile: `all` (nur Kopfzeile stehen lassen), `favs` (Favoritenbereich auf/zu) oder `none` |
+| `show_summary` | `true` | Durchschnitt und Räume außerhalb des Komfortbereichs in der Kopfzeile |
+| `show_info` | `true` | Info-Symbol mit Farberklärung |
+| `head_icon`, `head_icon_style` | `shi:temperatursensor` | Symbol der Kopfzeile und seine Form |
+| `show_icons` | `true` | Symbole anzeigen |
+| `icon_style` | `3d-frei` | Form der Symbole: `3d-frei`, `3d` (mit Sockel), `2d-frei`, `2d` (mit Sockel), `icon-frei`, `icon` (mit Sockel), `linie` |
+| `floor_layout` | `flow` | `flow` (fortlaufend in der Reihe mit Rahmen je Stockwerk) oder `stacked` (untereinander) |
+| `floor_join` | `true` | Rahmen eines Stockwerks über mehrere Zeilen verbinden |
+| `floor_tone` | `alt` | Rahmenfarben `alt` (wechselnd) oder `same` (einheitlich) |
+| `floor_fold` | `true` | Antippen des Stockwerknamens klappt auf und zu |
+| `floor_summary` | `true` | Durchschnitt beim Stockwerk |
+| `fav_place` | `top` | Favoriten `top` (eigener Bereich unter der Kopfzeile) oder `floor` (oben in ihrem Stockwerk) |
+| `fav_cols` | `0` | Felder je Zeile im Favoritenbereich; 0 = wie Karte |
+| `fav_floor_keep` | `true` | bei `floor`: sichtbare Favoriten auch bei zugeklapptem Stockwerk zeigen |
+| `highlight_color` | `#FFE8A2` | Farbe der Hervorhebung von Favoriten |
+| `highlight_strength` | `50` | Stärke der Hervorhebung in % (0 = keine Farbe) |
+| `color_mode` | `subtle` | `subtle` (neutrales Feld, Streifen am Wert), `comfort` (Feldfarbe nach Komfortbereich), `gradient` (Feldfarbe als Verlauf nach Temperatur) oder `off` (keine Farben) |
 | `fields` | `[temperature, humidity]` | Angezeigte Werte: `temperature`, `humidity`, `mold`, `dewpoint`, `battery` |
 | `history_hours` | `24` | Zeitraum, mit dem das Verlauf-Pop-up startet |
 | `tap_action` | `popup` | `popup` (Verlauf), `more-info` (Details von Home Assistant) oder `none` |
-| `accent_color` | `#5B9BD5` | Hervorhebungsfarbe (Stockwerkssymbole, aktiver Zeitraum, Temperaturlinie); im Editor per Farbnamen wählbar, per YAML auch als Hex-Wert |
-| `show_info` | `true` | Info-Symbol mit Farberklärung |
+| `accent_color` | `#5B9BD5` | Akzentfarbe (Temperaturlinie, aktive Knöpfe); im Editor per Palette wählbar |
 | `comfort` | – | `temp_min` 19, `temp_max` 24, `temp_tol` 1,5 (°C), `hum_min` 40, `hum_max` 60, `hum_tol` 5 (%) |
 | `gradient` | – | `min` 15 (blau) und `max` 28 (rot) in °C |
 | `mold` | – | `warn` 60 (gelb ab) und `crit` 80 (rot ab) in % |
 | `battery_warn` | `20` | Batteriewarnung unter diesem Wert (%) |
-| `floors` | – | Liste mit `name` (wie bei `rooms.floor`), `label` (Anzeigename), `icon` (optional), `width` (Breite in Kacheln, sonst so viele wie Räume), `new_row` (in neuer Zeile beginnen); legt Reihenfolge fest. Ohne Liste sortiert die Karte nach Etagenhöhe aus Home Assistant, oberstes Stockwerk zuerst |
+| `floors` | – | Liste mit `name` (wie bei `rooms.floor`), `label` (Anzeigename), `icon`, `icon_style`, `cols` (Felder je Zeile 1 bis 6), `color` (Rahmenfarbe), `lead: start` (unvollständige Zeile oben rechts), `right: true` (letzte Zeile rechtsbündig), `new_row: true` (in neuer Zeile beginnen); legt die Reihenfolge fest. Ohne Liste sortiert die Karte nach Etagenhöhe aus Home Assistant, oberstes Stockwerk zuerst |
 | `rooms` | – | Liste der Räume, siehe unten |
 
 Je Raum (`rooms`):
@@ -112,7 +132,10 @@ Je Raum (`rooms`):
 | `name` | Anzeigename (sonst Name des Bereichs) |
 | `area` | Bereich in Home Assistant; liefert das Stockwerk |
 | `floor` | Stockwerk, überschreibt den Bereich (z. B. `Außen`) |
-| `icon` | Symbol: `shi:<name>` (3D aus den Smart-Home-Icons, z. B. `shi:sofa`) oder ein Home-Assistant-Symbol wie `mdi:sofa`; leer = automatisch nach Raumname |
+| `icon` | Symbol: `shi:<name>` aus den Smart-Home-Icons (z. B. `shi:sofa`) oder ein Home-Assistant-Symbol wie `mdi:sofa`; leer = automatisch nach Raumname |
+| `icon_style` | Form nur für diesen Raum (Werte wie `icon_style` der Karte) |
+| `favorite` | `true` = Favorit (hervorgehoben) |
+| `fav_keep` | `false` = nicht im Favoritenbereich bzw. zugeklappt nicht sichtbar |
 | `temperature`, `humidity`, `mold`, `battery` | Sensoren des Raums; alle optional außer mindestens einem |
 | `fields` | Angezeigte Werte nur für diesen Raum |
 | `color_mode` | `subtle`, `comfort`, `gradient` oder `off` nur für diesen Raum |
@@ -125,6 +148,7 @@ Der Schimmelindikator ist der Wert des jeweiligen Sensors in Prozent; die Schwel
 - [Shutter Plan](https://github.com/LinnFidelius/shutter-plan): Rollläden nach Sonne und Zeitfenster
 - [Energiefluss Card](https://github.com/LinnFidelius/energiefluss-card): Energiefluss im Stil der SMA-App
 - [Server Card](https://github.com/LinnFidelius/server-card): Hypervisor und NAS auf einen Blick
+- [Update Card](https://github.com/LinnFidelius/update-card): Updates der Karten mit einem Knopf
 - [Smart-Home-Icons](https://github.com/LinnFidelius/smart-home-icons): Symbole und Icons im einheitlichen Stil
 
 ## Hinweise
