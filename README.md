@@ -24,7 +24,7 @@ Breite Ansicht mit Favoriten oben und Stockwerken fortlaufend in der Reihe:
 - Je Stockwerk einstellbar: Reihenfolge, Anzeigename, Felder je Zeile, Rahmenfarbe (per Namen), unvollständige Zeile unten oder oben rechts, letzte Zeile links- oder rechtsbündig, Beginn in neuer Zeile, Symbol neben dem Namen
 - Stockwerke auf-/zuklappbar, zugeklappt bleibt ein Feld mit dem Durchschnitt; der Zustand wird je Gerät gemerkt
 - Favoriten (farbig hervorgehoben, Farbe und Stärke einstellbar): ganz oben in einem eigenen Bereich mit eigener Zahl Felder je Zeile oder oben in ihrem Stockwerk; je Favorit wählbar, ob er im Favoritenbereich steht bzw. zugeklappt sichtbar bleibt; die Leiste „Alle Räume“ klappt dann die Stockwerke
-- Kopfzeile mit Symbol, Titel und Zusammenfassung, Inhalt wählbar (Ø Temperatur, Ø Feuchte, Temperatur von bis, höchste Feuchte, Räume außerhalb des Komfortbereichs, Batterie schwach); Antippen klappt wahlweise nichts, nur die Favoriten oder alles darunter
+- Kopfzeile mit Symbol, Titel und Zusammenfassung, Inhalt wählbar und immer einzeilig (bis zu 4 ausgewählte Räume mit ihren Werten, Ø Temperatur, Ø Feuchte, Temperatur von bis, höchste Feuchte, Räume außerhalb des Komfortbereichs, Batterie schwach); Antippen klappt wahlweise nichts, nur die Favoriten oder alles darunter
 - Stockwerke kommen aus Home Assistant (Bereich → Etage), lassen sich aber je Raum überschreiben; Räume ohne Etage (z. B. Terrasse) sammeln sich unter „Außen“
 - Standardwerte Temperatur und Feuchte; je Karte und je Raum zuschaltbar: Schimmelindikator, Taupunkt (aus Temperatur und Feuchte berechnet) und Batterie (Warnsymbol erst unter einer einstellbaren Schwelle)
 - Symbole aus den [Smart-Home-Icons](https://github.com/LinnFidelius/smart-home-icons) (ab 1.6.0) in sieben Formen: 3D, 3D mit Sockel, 2D, 2D mit Sockel, Icon, Icon mit Sockel, Linie; Form für die Karte und je Raum bzw. Stockwerk wählbar, die Auswahl zeigt je Form einen eigenen Reiter; ohne Auswahl passend zum Raumnamen; abschaltbar
@@ -99,7 +99,8 @@ rooms:
 | `columns` | `2` | Felder je Zeile (1 bis 6); 1 oder 2 = flache Zeilen, ab 3 Kacheln |
 | `head_tap` | `all` | Antippen der Kopfzeile: `all` (nur Kopfzeile stehen lassen), `favs` (Favoritenbereich auf/zu) oder `none` |
 | `show_summary` | `true` | Zusammenfassung in der Kopfzeile |
-| `summary` | `[temp, hum, out]` | Inhalt der Zusammenfassung: `temp` (Ø Temperatur), `hum` (Ø Feuchte), `range` (Temperatur von bis), `hum_max` (höchste Feuchte), `out` (Räume außerhalb des Komfortbereichs), `bat` (Batterie schwach) |
+| `summary` | `[temp, hum, out]` | Inhalt der Zusammenfassung: `rooms` (Räume aus `summary_rooms`), `temp` (Ø Temperatur), `hum` (Ø Feuchte), `range` (Temperatur von bis), `hum_max` (höchste Feuchte), `out` (Räume außerhalb des Komfortbereichs), `bat` (Batterie schwach) |
+| `summary_rooms` | – | bis zu 4 Räume für die Zusammenfassung, angegeben über ihren Temperatursensor (bzw. Bereich) |
 | `show_info` | `true` | Info-Symbol mit Farberklärung |
 | `head_icon`, `head_icon_style` | `shi:temperatursensor` | Symbol der Kopfzeile und seine Form |
 | `show_icons` | `true` | Symbole anzeigen |

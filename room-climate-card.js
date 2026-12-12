@@ -3,7 +3,7 @@
  * Temperatur, Feuchte, Schimmelindikator, Taupunkt und Batterie je Raum, mit Farblogik, Favoriten und Verlauf.
  * Erstellt mit Claude (Anthropic). MIT-Lizenz.
  */
-const RC_VERSION = '1.4.1';
+const RC_VERSION = '1.4.2';
 
 // Pastelltöne der Designfarben für Zustände, Linien und Akzente
 const RC_COL = {
@@ -27,6 +27,7 @@ const RC_DEFAULTS = {
   head_tap: 'all',
   show_summary: true,
   summary: ['temp', 'hum', 'out'],
+  summary_rooms: [],
   show_info: true,
   floor_layout: 'flow',
   floor_join: true,
@@ -53,8 +54,10 @@ const RC_DEFAULTS = {
 const RC_STYLES = [['3d-frei', '3D'], ['3d', '3D Sockel'], ['2d-frei', '2D'], ['2d', '2D Sockel'], ['icon-frei', 'Icon'], ['icon', 'Icon Sockel'], ['linie', 'Linie']];
 const rcStyle = (v, d = '3d-frei') => (RC_STYLES.some(([k]) => k === v) ? v : d);
 // Rahmen der Stockwerke: wechselnde Pastelltöne bzw. einheitlich, eigene Farbe je Stockwerk per Namen
+// Raum in der Konfiguration wiederfinden, auch wenn sich die Reihenfolge ändert
+const rcRoomKey = (r) => r?.temperature || r?.area || r?.humidity || '';
 // Bausteine der Zusammenfassung in der Kopfzeile
-const RC_SUMMARY = [['temp', 'Ø Temperatur'], ['hum', 'Ø Feuchte'], ['range', 'Temperatur von bis'], ['hum_max', 'Höchste Feuchte'], ['out', 'Räume außerhalb des Komfortbereichs'], ['bat', 'Batterie schwach']];
+const RC_SUMMARY = [['rooms', 'Ausgewählte Räume (bis 4)'], ['temp', 'Ø Temperatur'], ['hum', 'Ø Feuchte'], ['range', 'Temperatur von bis'], ['hum_max', 'Höchste Feuchte'], ['out', 'Räume außerhalb des Komfortbereichs'], ['bat', 'Batterie schwach']];
 const RC_TONES = ['#9AC1E4', '#CCCCFF'];
 const RC_TONE_SAME = '#8497B0';
 const RC_FLOOR_COLORS = [['Blau', '#9AC1E4'], ['Lila', '#CCCCFF'], ['Gelb', '#FFE8A2'], ['Grün', '#C6E0B4'], ['Rosa', '#FFCCFF'], ['Orange', '#F8CBAD'], ['Türkis', '#CCFFFF'], ['Grau', '#EDEDED']];
@@ -414,6 +417,7 @@ class RoomClimateCard extends HTMLElement {
     this._c.floors = Array.isArray(config.floors) ? config.floors : [];
     this._c.fields = Array.isArray(config.fields) && config.fields.length ? config.fields : RC_DEFAULTS.fields;
     this._c.summary = Array.isArray(config.summary) ? config.summary : RC_DEFAULTS.summary;
+    this._c.summary_rooms = Array.isArray(config.summary_rooms) ? config.summary_rooms.slice(0, 4) : [];
     // ältere Einstellungen: Liste = flache Zeilen (höchstens 2 je Zeile), Stockwerke nebeneinander = fortlaufend
     if (config.layout === 'list') this._c.columns = Math.min(2, Number(config.columns) || 1);
     if (!['flow', 'stacked'].includes(this._c.floor_layout)) this._c.floor_layout = 'flow';
@@ -572,7 +576,10 @@ class RoomClimateCard extends HTMLElement {
     const ts = base.map((x) => x.t).filter(Number.isFinite), hs = base.map((x) => x.h).filter(Number.isFinite);
     const avg = (l) => l.reduce((v, n) => v + n, 0) / l.length;
     const out = infos.filter((x) => x.out).length, bat = infos.filter((x) => x.showB && x.lowBat).length;
+    // ausgewählte Räume (Schlüssel: Temperatursensor bzw. Bereich) mit ihren Werten
+    const picked = c.summary_rooms.map((k) => infos.find((x) => rcRoomKey(c.rooms[x.i]) === k)).filter(Boolean);
     const part = {
+      rooms: () => picked.map((x) => [x.name, Number.isFinite(x.t) ? `${this._fmt(x.t)} °C` : '', Number.isFinite(x.h) ? `${this._fmt(x.h, 0)} %` : ''].filter(Boolean).join(' ')).join(' · '),
       temp: () => (ts.length ? `Ø ${this._fmt(avg(ts))} °C` : ''),
       hum: () => (hs.length ? `${ts.length && c.summary.includes('temp') ? '' : 'Ø '}${this._fmt(avg(hs), 0)} %` : ''),
       range: () => (ts.length ? `${this._fmt(Math.min(...ts))} bis ${this._fmt(Math.max(...ts))} °C` : ''),
@@ -965,7 +972,7 @@ const RC_CSS = `
   .ksym .hsym { width:38px; height:38px; object-fit:contain; } .ksym .ln { color:var(--acc); }
   .kt { flex:1; min-width:0; display:flex; flex-direction:column; }
   .kn { font-size:16px; font-weight:600; line-height:1.25; }
-  .ks { font-size:12px; color:var(--secondary-text-color); font-variant-numeric:tabular-nums; white-space:normal; overflow:visible; }
+  .ks { font-size:12px; color:var(--secondary-text-color); font-variant-numeric:tabular-nums; }
   .chip { background:none; border:1px solid var(--divider-color); border-radius:50%; width:32px; height:32px; padding:0; display:flex; align-items:center; justify-content:center; color:var(--primary-text-color); cursor:pointer; flex:none; }
   .chip.an { border-color:var(--acc); color:var(--acc); }
   .leg { border:1px solid var(--divider-color); border-radius:10px; padding:8px 10px; margin:8px 0 2px; font-size:12px; }
@@ -1201,7 +1208,7 @@ class RoomClimateCardEditor extends HTMLElement {
       <em>Kopfzeile antippen ${this._info('head')}</em>${this._help('head', '<b>Alles darunter:</b> ein Tipp lässt nur die Kopfzeile stehen, der nächste holt die vorige Ansicht zurück.<br><b>Favoriten:</b> ein Tipp klappt nur den Favoritenbereich auf und zu.<br><b>Nichts:</b> die Kopfzeile reagiert nicht.<br>Die Leiste Alle Räume (nur mit Favoriten) klappt die Stockwerke. Jedes Gerät merkt sich seine Ansicht.')}
       ${this._chips('data-cfg="head_tap"', c.head_tap, RC_HEAD)}
       ${this._switch('data-cfg-bool="show_summary"', c.show_summary, 'Zusammenfassung in der Kopfzeile')}
-      ${c.show_summary ? `<div class="sub">${RC_SUMMARY.map(([k, t]) => this._switch(`data-sum="${k}"`, (Array.isArray(this._config.summary) ? this._config.summary : RC_DEFAULTS.summary).includes(k), t)).join('')}</div>` : ''}
+      ${c.show_summary ? `<div class="sub">${RC_SUMMARY.map(([k, t]) => this._switch(`data-sum="${k}"`, this._sumItems().includes(k), t) + (k === 'rooms' && this._sumItems().includes('rooms') ? this._sumRooms() : '')).join('')}</div><p>Die Zusammenfassung bleibt einzeilig; was nicht passt, wird mit … gekürzt.</p>` : ''}
       ${this._switch('data-cfg-bool="show_info"', c.show_info, 'Info-Symbol mit Farberklärung')}
       ${c.show_icons ? this._foldBox('symhead', 'Symbol der Kopfzeile', this._picker('head', 0, c.head_icon, c.head_icon_style, 'Standard'), `<span class="mini">${this._symOf(c.head_icon || 'shi:temperatursensor', c.head_icon_style)}</span>`) : ''}`;
 
@@ -1237,6 +1244,16 @@ class RoomClimateCardEditor extends HTMLElement {
       + this._group('etagen', 'Stockwerke', flow ? 'fortlaufend in der Reihe' : 'untereinander', etagen)
       + this._group('favoriten', 'Favoriten', `${favN ? `${favN} Favoriten` : 'keine Favoriten'}, ${top ? 'ganz oben' : 'im Stockwerk'}, Hervorhebung ${str} %`, favs)
       + this._group('tippen', 'Antippen und Verlauf', { popup: 'Verlauf', 'more-info': 'Details', none: 'nichts' }[c.tap_action] || '', tippen);
+  }
+
+  _sumItems() { return Array.isArray(this._config.summary) ? this._config.summary : RC_DEFAULTS.summary; }
+  // bis zu 4 Räume für die Kopfzeile, Reihenfolge der Auswahl gilt
+  _sumRooms() {
+    const sel = (this._config.summary_rooms || []).slice(0, 4), rooms = (this._config.rooms || []).filter((r) => rcRoomKey(r));
+    return `<div class="chips wrap pick">${rooms.map((r) => {
+      const k = rcRoomKey(r), n = sel.indexOf(k);
+      return `<button data-sumroom="${rcEsc(k)}" class="${n >= 0 ? 'sel' : ''}" ${n < 0 && sel.length >= 4 ? 'disabled' : ''} aria-pressed="${n >= 0}">${n >= 0 ? `${n + 1}. ` : ''}${rcEsc(this._roomTitle(r))}</button>`;
+    }).join('')}</div><p>${sel.length}/4 gewählt, in der Reihenfolge der Auswahl.</p>`;
   }
 
   // ---------- Reiter Werte ----------
@@ -1494,6 +1511,12 @@ class RoomClimateCardEditor extends HTMLElement {
     });
     q('[data-find]', 'click', () => this._findRooms());
     q('.grip', 'pointerdown', (el, e) => this._drag(el, e));
+    q('[data-sumroom]', 'click', (el) => {
+      const k = el.dataset.sumroom, l = [...(this._config.summary_rooms || [])];
+      const i = l.indexOf(k);
+      if (i >= 0) l.splice(i, 1); else if (l.length < 4) l.push(k);
+      this._setPath('summary_rooms', l.length ? l : '');
+    });
     q('[data-sum]', 'change', () => this._setPath('summary', [...this.shadowRoot.querySelectorAll('[data-sum]')].filter((x) => x.checked).map((x) => x.dataset.sum)));
     Object.entries(hs).forEach(([ev, list]) => this.shadowRoot.addEventListener(ev, (e) => {
       const t = e.composedPath()[0];
@@ -1595,7 +1618,7 @@ em{display:block;font-style:normal;font-size:12px;color:var(--secondary-text-col
 .tone{width:10px;height:28px;border-radius:5px;flex:none}
 .mini{width:32px;height:32px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--acc)}.mini img{width:32px;height:32px;object-fit:contain}.mini .ln{display:flex}
 .body{padding:0 12px 12px}
-.chips{display:flex;gap:4px}.chips button{flex:1;padding:8px 2px;font-size:13px;min-width:0}.chips.wrap{flex-wrap:wrap}.chips.wrap button{flex:none;padding:8px 12px}
+.chips{display:flex;gap:4px}.chips button{flex:1;padding:8px 2px;font-size:13px;min-width:0}.chips.wrap{flex-wrap:wrap}.chips.wrap button{flex:none;padding:8px 12px}.chips button:disabled{opacity:.4;cursor:default}.pick{margin-top:6px}
 .sw{display:flex;align-items:center;gap:10px;padding:10px 0 2px;cursor:pointer}.sw span{flex:1}.sw input{position:absolute;opacity:0;width:0;height:0}
 .sw b{width:38px;height:22px;border-radius:22px;background:#80808066;position:relative;flex:none}.sw b::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:16px;background:#fff;transition:left .15s}
 .sw input:checked+b{background:var(--acc)}.sw input:checked+b::after{left:19px}.sw input:focus-visible+b{outline:2px solid var(--acc);outline-offset:2px}
