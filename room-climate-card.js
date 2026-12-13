@@ -3,13 +3,22 @@
  * Temperatur, Feuchte, Schimmelindikator, Taupunkt und Batterie je Raum, mit Farblogik, Favoriten und Verlauf.
  * Erstellt mit Claude (Anthropic). MIT-Lizenz.
  */
-const RC_VERSION = '1.4.2';
+const RC_VERSION = '1.5.0';
 
 // Pastelltöne der Designfarben für Zustände, Linien und Akzente
 const RC_COL = {
   cold: '#9AC1E4', cool: '#CCFFFF', ok: '#C6E0B4', warn: '#FFE8A2', hot: '#FF9999', off: '#EDEDED',
   accent: '#5B9BD5', hum: '#EF8D4B', ink: '#000000',
 };
+// Zonenfarben: Temperatur von Flieder (kalt) über Grün nach Rot, Feuchte in Blautönen von blass (trocken) bis kräftig (feucht)
+const RC_TC = { cold: '#CCCCFF', cool: '#BCDFCE', ok: '#C6E0B4', warm: '#FFE8A2', hot: '#FF9999' };
+const RC_HC = { dry: '#D9D9D9', dryish: '#D9DEF2', ok: '#9AC1E4', wet: '#5B9BD5', wetter: '#3F7EC4' };
+const RC_T = 840; // Spuren je Zeile im fortlaufenden Raster
+const RC_DESIGNS = [['felder', 'Felder'], ['ringe', 'Ringe'], ['kompakt', 'Kompakt']];
+const rcDesign = (v, d = 'felder') => (RC_DESIGNS.some(([k]) => k === v) ? v : d);
+// Anzeigename mit selbst gesetztem Umbruch: | trennt die Zeile, mitten im Wort mit Bindestrich
+const rcLabel = (t) => rcEsc(t).split('|').map((p) => p.trim()).reduce((o, p, i, a) => (i === 0 ? p : `${o}${/[A-Za-zÄÖÜäöüß]$/.test(a[i - 1]) && /^[a-zäöüß]/.test(p) ? '-' : ''}<br>${p}`), '');
+const rcPlain = (t) => String(t || '').replace(/(.)?\s*\|\s*(.)?/g, (m, a, b) => `${a || ''}${a && b && /[A-Za-zÄÖÜäöüß]/.test(a) && /[a-zäöüß]/.test(b) ? '' : ' '}${b || ''}`).trim();
 const RC_STOPS = [[0, '#9AC1E4'], [0.3, '#C6E0B4'], [0.55, '#FFE8A2'], [0.8, '#F8CBAD'], [1, '#FF9999']];
 
 const RC_FIELDS = {
@@ -19,6 +28,14 @@ const RC_FIELDS = {
 const RC_DEFAULTS = {
   name: '',
   columns: 2,
+  design: 'felder',
+  fav_design: '',
+  compact_mirror: true,
+  floors_on: true,
+  show_range: true,
+  range_rooms: [],
+  range_split: false,
+  range_rooms_h: [],
   color_mode: 'subtle',
   show_icons: true,
   icon_style: '3d-frei',
@@ -98,8 +115,41 @@ function rcBand(v, min, max, tol, low, lowNear, high, highNear) {
 }
 const rcTempColor = (t, r) => (r.mode === 'gradient'
   ? rcGradient(t, r.gmin, r.gmax)
-  : rcBand(t, r.tmin, r.tmax, r.ttol, RC_COL.cold, RC_COL.cool, RC_COL.hot, RC_COL.warn));
-const rcHumColor = (h, r) => rcBand(h, r.hmin, r.hmax, r.htol, RC_COL.cold, RC_COL.cool, RC_COL.hot, RC_COL.warn);
+  : rcBand(t, r.tmin, r.tmax, r.ttol, RC_TC.cold, RC_TC.cool, RC_TC.hot, RC_TC.warm));
+const rcHumColor = (h, r) => {
+  if (h < r.hmin - r.htol) return RC_HC.dry;
+  if (h < r.hmin) return RC_HC.dryish;
+  if (h <= r.hmax) return RC_HC.ok;
+  return h <= r.hmax + r.htol ? RC_HC.wet : RC_HC.wetter;
+};
+// Zonen eines Rings: [von, bis, Farbe]
+const rcTZones = (r, lo, hi) => [[lo, r.tmin - r.ttol, RC_TC.cold], [r.tmin - r.ttol, r.tmin, RC_TC.cool], [r.tmin, r.tmax, RC_TC.ok], [r.tmax, r.tmax + r.ttol, RC_TC.warm], [r.tmax + r.ttol, hi, RC_TC.hot]];
+const rcHZones = (r, lo, hi) => [[lo, r.hmin - r.htol, RC_HC.dry], [r.hmin - r.htol, r.hmin, RC_HC.dryish], [r.hmin, r.hmax, RC_HC.ok], [r.hmax, r.hmax + r.htol, RC_HC.wet], [r.hmax + r.htol, hi, RC_HC.wetter]];
+const rcPt = (c, r, a) => [c + r * Math.cos(a * Math.PI / 180), c + r * Math.sin(a * Math.PI / 180)];
+const rcArc = (c, r, a0, a1) => { const [x0, y0] = rcPt(c, r, a0), [x1, y1] = rcPt(c, r, a1); return `M${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`; };
+// Ein Ring in Abschnitten: blasse Zonen als Skala, bis zum Wert kräftig, Punkt am Wert
+function rcSegRing(c, rad, w, zones, lo, hi, val, dash, grey) {
+  const a0 = 120, span = 300, ang = (v) => a0 + span * Math.max(0, Math.min(1, (v - lo) / ((hi - lo) || 1)));
+  const da = dash ? ' stroke-dasharray="1.6 1.1"' : '';
+  let s = '';
+  const has = Number.isFinite(val);
+  zones.forEach(([z0, z1, col]) => {
+    const b0 = Math.max(z0, lo), b1 = Math.min(z1, hi);
+    if (b1 <= b0) return;
+    const A0 = ang(b0) + 1.5, A1 = ang(b1) - 1.5;
+    if (A1 <= A0) return;
+    const cc = grey ? 'var(--secondary-text-color)' : col;
+    s += `<path d="${rcArc(c, rad, A0, A1)}" fill="none" stroke="${cc}" stroke-width="${w}" opacity=".22"${da}/>`;
+    const F1 = has ? Math.min(A1, ang(val)) : A0;
+    if (F1 > A0) s += `<path d="${rcArc(c, rad, A0, F1)}" fill="none" stroke="${cc}" stroke-width="${w}"${da}/>`;
+  });
+  if (has) {
+    const [mx, my] = rcPt(c, rad, ang(val));
+    const z = zones.find(([z0, z1]) => val >= z0 && val < z1) || zones[val < lo ? 0 : zones.length - 1];
+    s += `<circle cx="${mx.toFixed(2)}" cy="${my.toFixed(2)}" r="${w / 2 + 1}" fill="#fff" stroke="${grey ? '#808080' : z[2]}" stroke-width="1.3"/>`;
+  }
+  return s;
+}
 const rcMoldColor = (m, c) => (m >= c.mold.crit ? RC_COL.hot : m >= c.mold.warn ? RC_COL.warn : RC_COL.ok);
 
 // Taupunkt nach Magnus
@@ -131,10 +181,12 @@ function rcRoom(c, room) {
   const num = (k, d) => rcNum(o[k], d);
   return {
     name: o.name || '',
+    short: o.short || '',
     icon: o.icon || '',
     style: rcStyle(o.icon_style, c.icon_style),
     fav: !!o.favorite,
     keep: o.fav_keep !== false,
+    mark: !!o.favorite && o.fav_highlight !== false,
     fields: Array.isArray(o.fields) && o.fields.length ? o.fields : c.fields,
     mode: ['gradient', 'comfort', 'subtle', 'off'].includes(o.color_mode) ? o.color_mode : c.color_mode,
     tmin: num('temp_min', c.comfort.temp_min), tmax: num('temp_max', c.comfort.temp_max), ttol: c.comfort.temp_tol,
@@ -418,6 +470,9 @@ class RoomClimateCard extends HTMLElement {
     this._c.fields = Array.isArray(config.fields) && config.fields.length ? config.fields : RC_DEFAULTS.fields;
     this._c.summary = Array.isArray(config.summary) ? config.summary : RC_DEFAULTS.summary;
     this._c.summary_rooms = Array.isArray(config.summary_rooms) ? config.summary_rooms.slice(0, 4) : [];
+    ['range_rooms', 'range_rooms_h'].forEach((k) => { this._c[k] = Array.isArray(config[k]) ? config[k] : []; });
+    this._c.design = rcDesign(this._c.design);
+    this._c.fav_design = rcDesign(this._c.fav_design, '');
     // ältere Einstellungen: Liste = flache Zeilen (höchstens 2 je Zeile), Stockwerke nebeneinander = fortlaufend
     if (config.layout === 'list') this._c.columns = Math.min(2, Number(config.columns) || 1);
     if (!['flow', 'stacked'].includes(this._c.floor_layout)) this._c.floor_layout = 'flow';
@@ -462,18 +517,20 @@ class RoomClimateCard extends HTMLElement {
   }
 
   // ---------- Felder je Zeile ----------
-  _want(n) { const v = Number(n); return v >= 1 && v <= 6 ? Math.round(v) : 0; }
-  // Gewünschte Zahl begrenzt durch die Breite: ab 3 Kacheln, bei 1 oder 2 flache Zeilen (brauchen mehr Breite)
-  _fit(k) {
+  _want(n) { const v = Number(n); return v >= 1 && v <= 8 ? Math.round(v) : 0; }
+  // Gewünschte Zahl begrenzt durch die Breite; Mindestbreite je Darstellung (Felder: ab 3 Kacheln, bei 1 oder 2 flache Zeilen)
+  _fit(k, d = this._c.design) {
     if (!this._w) return k;
-    const W = this._w - 28;
+    const W = this._w - 28, gap = this._gap(d);
     for (; k > 1; k--) {
-      const min = k >= 3 ? 44 : 120;
-      if ((W + 12) / k - 12 >= min) break;
+      const min = d === 'kompakt' ? 36 : d === 'ringe' ? 60 : k >= 3 ? 44 : 120;
+      if ((W + gap) / k - gap >= min) break;
     }
     return Math.max(1, k);
   }
+  _gap(d) { return d === 'kompakt' ? 4 : d === 'ringe' ? 6 : 12; }
   _cols() { return this._fit(this._want(this._c.columns) || 2); }
+  _favDesign() { return this._c.fav_design || this._c.design; }
 
   // ---------- Werte ----------
   _st(id) { return id ? this._hass?.states?.[id] : undefined; }
@@ -500,7 +557,7 @@ class RoomClimateCard extends HTMLElement {
     const has = (k) => s.fields.includes(k);
     const dp = rcDewpoint(t, h);
     return {
-      i, s, name: this._roomName(r), t, h, m, b, dp, fav: s.fav, keep: s.keep,
+      i, s, name: rcPlain(this._roomName(r)), label: s.short || this._roomName(r), t, h, m, b, dp, fav: s.fav, keep: s.keep, mark: s.mark,
       tU: this._unit(r.temperature, '°C'), hU: this._unit(r.humidity, '%'),
       showT: has('temperature') && r.temperature, showH: has('humidity') && r.humidity,
       showM: has('mold') && r.mold, showD: has('dewpoint') && r.temperature && r.humidity, showB: has('battery') && r.battery,
@@ -558,6 +615,7 @@ class RoomClimateCard extends HTMLElement {
       this.shadowRoot.innerHTML = `<style>${RC_CSS}</style><ha-card><div class="rc"></div></ha-card>`;
       this._sc = this.shadowRoot.querySelector('.rc');
     }
+    this._sc.classList.toggle('dark', !!this._hass.themes?.darkMode);
     const st = this._sc.style;
     st.setProperty('--acc', rcColor(c.accent_color));
     st.setProperty('--hl', rcColor(c.highlight_color, '#FFE8A2'));
@@ -591,24 +649,48 @@ class RoomClimateCard extends HTMLElement {
     const tap = c.head_tap !== 'none';
     const sym = c.show_icons ? `<span class="ksym">${rcSymHtml(c.head_icon || 'shi:temperatursensor', rcStyle(c.head_icon_style, c.icon_style), 'hsym', 26)}</span>` : '';
     return `<div class="kopf${tap ? ' tap' : ''}"${tap ? ' data-act="head" role="button"' : ''}>${sym}<div class="kt">${c.name ? `<div class="kn ell">${rcEsc(c.name)}</div>` : ''}${sum ? `<div class="ks ell">${rcEsc(sum)}</div>` : ''}</div>${c.show_info
-      ? `<button class="chip tap${this._legend ? ' an' : ''}" data-act="info" title="Farben erklären" aria-label="Farben erklären">${this._icon('mdi:information-outline', 18)}</button>` : ''}</div>`;
+      ? `<button class="chip tap${this._legend ? ' an' : ''}" data-act="info" title="Farben erklären" aria-label="Farben erklären">${this._icon('mdi:information-outline', 18)}</button>` : ''}</div>${this._rangeHtml(infos)}`;
+  }
+
+  // Spanne unter der Kopfzeile: Mittelwert groß, je Wert ein Balken mit Komfortbereich und Strichen für Min, Ø und Max
+  _rangeHtml(infos) {
+    const c = this._c;
+    if (!c.show_range || !infos.length) return '';
+    const pick = (keys) => {
+      const l = keys.length ? infos.filter((x) => keys.includes(rcRoomKey(c.rooms[x.i]))) : infos.filter((x) => x.s.mode !== 'off');
+      return l.length ? l : infos;
+    };
+    const lt = pick(c.range_rooms), lh = c.range_split && c.range_rooms_h.length ? pick(c.range_rooms_h) : lt;
+    const avg = (l) => l.reduce((v, n) => v + n, 0) / l.length;
+    const bar = (list, key, d, unit, cmin, cmax, col, padd) => {
+      const l = list.filter((x) => Number.isFinite(x[key]));
+      if (!l.length) return ['', NaN];
+      const vs = l.map((x) => x[key]), mn = Math.min(...vs), mx = Math.max(...vs), av = avg(vs);
+      const lo = Math.min(mn, cmin) - padd, hi = Math.max(mx, cmax) + padd, P = (v) => ((v - lo) / ((hi - lo) || 1) * 100).toFixed(1);
+      const who = (v) => rcPlain(l.find((x) => x[key] === v).s.short || l.find((x) => x[key] === v).name);
+      const mk = (v, t) => `<span class="m" style="left:${P(v)}%;background:${col(v, l.find((x) => x[key] === v)?.s || l[0].s)}" title="${t}"></span>`;
+      return [`<div class="bar"><span class="z" style="left:${P(cmin)}%;width:${(P(cmax) - P(cmin)).toFixed(1)}%;background:${col((cmin + cmax) / 2, l[0].s)}"></span>${mk(mn, 'Min')}<span class="m" style="left:${P(av)}%;background:${col(av, l[0].s)}" title="Ø"></span>${mk(mx, 'Max')}
+        <small class="bl ell">${this._fmt(mn, d)} ${unit} · ${rcEsc(who(mn))}</small><small class="br ell">${this._fmt(mx, d)} ${unit} · ${rcEsc(who(mx))}</small></div>`, av];
+    };
+    const k = c.comfort;
+    const [bt, at] = bar(lt, 't', 1, '°C', k.temp_min, k.temp_max, rcTempColor, 1);
+    const [bh, ah] = bar(lh, 'h', 0, '%', k.hum_min, k.hum_max, rcHumColor, 5);
+    if (!bt && !bh) return '';
+    return `<div class="rng"><div class="rbig"><span class="rl">Ø</span>${Number.isFinite(at) ? `<b>${this._fmt(at)}<small>°C</small></b>` : ''}${Number.isFinite(ah) ? `<b>${this._fmt(ah, 0)}<small>%</small></b>` : ''}</div><div class="rbars">${bt}${bh}</div></div>`;
   }
 
   _legendHtml() {
-    const c = this._c, k = c.comfort;
-    const sw = (col, t) => `<div class="lz"><span class="lf" style="background:${col}"></span><span>${t}</span></div>`;
-    const u = '°C';
-    const dot = (col, t) => `<div class="lz"><span class="lf" style="background:${col};width:4px;height:16px;border-radius:2px"></span><span>${t}</span></div>`;
+    const c = this._c, k = c.comfort, u = '°C';
     const full = c.color_mode === 'comfort' || c.color_mode === 'gradient';
-    const modus = c.color_mode === 'off' ? '<div class="lh">Keine Farben aktiv.</div>'
-      : c.color_mode === 'gradient'
-        ? sw(RC_COL.cold, `Farbverlauf von ${c.gradient.min} ${u} (blau) bis ${c.gradient.max} ${u} (rot)`)
-        : full
-          ? `${sw(RC_COL.ok, `Im Komfortbereich (${k.temp_min} bis ${k.temp_max} ${u})`)}${sw(RC_COL.warn, `Knapp darüber (bis ${k.temp_tol} ${u})`)}${sw(RC_COL.hot, 'Deutlich zu warm')}${sw(RC_COL.cool, 'Knapp darunter')}${sw(RC_COL.cold, 'Deutlich zu kalt')}`
-          : `${dot(RC_COL.ok, `Im Komfortbereich (${k.temp_min} bis ${k.temp_max} ${u})`)}${dot(RC_COL.warn, `Knapp darüber (bis ${k.temp_tol} ${u})`)}${dot(RC_COL.hot, 'Deutlich zu warm')}${dot(RC_COL.cool, 'Knapp darunter')}${dot(RC_COL.cold, 'Deutlich zu kalt')}`;
-    return `<div class="leg"><div class="lt">Temperatur</div>${modus}
-      ${c.color_mode === 'off' ? '' : `<div class="lt">Feuchte, Schimmel</div>${[[RC_COL.ok, `Feuchte ${k.hum_min} bis ${k.hum_max} %`], [RC_COL.warn, `Knapp darüber, Schimmelindikator ab ${c.mold.warn} %`], [RC_COL.hot, `Deutlich zu feucht, Schimmelindikator ab ${c.mold.crit} %`], [RC_COL.cold, 'Zu trocken']].map((x) => (full ? sw : dot)(x[0], x[1])).join('')}`}
-      <div class="lt">Hinweis</div><div class="lh">Komfortbereiche lassen sich je Raum im Editor ändern. Favoriten sind farbig umrandet. Antippen öffnet den Verlauf.</div></div>`;
+    const sw = (col, t) => `<div class="lz"><span class="lf" style="background:${col}${full ? '' : ';width:4px;height:16px;border-radius:2px'}"></span><span>${t}</span></div>`;
+    if (c.color_mode === 'off') return '<div class="leg"><div class="lh">Keine Farben aktiv.</div></div>';
+    const temp = c.color_mode === 'gradient'
+      ? sw(RC_COL.cold, `Farbverlauf von ${c.gradient.min} ${u} (blau) bis ${c.gradient.max} ${u} (rot)`)
+      : [[RC_TC.ok, `Im Komfortbereich (${k.temp_min} bis ${k.temp_max} ${u})`], [RC_TC.warm, `Knapp darüber (bis ${k.temp_tol} ${u})`], [RC_TC.hot, 'Deutlich zu warm'], [RC_TC.cool, 'Knapp darunter'], [RC_TC.cold, 'Deutlich zu kalt']].map((x) => sw(x[0], x[1])).join('');
+    const hum = [[RC_HC.ok, `Im Komfortbereich (${k.hum_min} bis ${k.hum_max} %)`], [RC_HC.wet, `Knapp darüber (bis ${k.hum_tol} %)`], [RC_HC.wetter, 'Deutlich zu feucht'], [RC_HC.dryish, 'Knapp darunter'], [RC_HC.dry, 'Deutlich zu trocken']].map((x) => sw(x[0], x[1])).join('');
+    const ring = c.design === 'ringe' || this._favDesign() === 'ringe' ? '<div class="lh">Ringe: außen die Feuchte, innen die Temperatur in feinen Abschnitten. Blass ist die Skala, kräftig der Bereich bis zum aktuellen Wert.</div>' : '';
+    return `<div class="leg"><div class="lt">Temperatur</div>${temp}<div class="lt">Feuchte</div>${hum}
+      <div class="lt">Hinweis</div>${ring}<div class="lh">Komfortbereiche lassen sich je Raum im Editor ändern. Hervorgehobene Favoriten sind farbig umrandet. Antippen öffnet den Verlauf.</div></div>`;
   }
 
   // Favoritenbereich, Klappleiste „Alle Räume“ und Stockwerke (untereinander oder fortlaufend in der Reihe)
@@ -617,7 +699,16 @@ class RoomClimateCard extends HTMLElement {
     const favs = infos.filter((x) => x.fav), kept = new Set(favs.filter((x) => x.keep).map((x) => x.i));
     const floorFav = favs.length > 0 && c.fav_place === 'floor';
     const topList = c.fav_place === 'floor' ? [] : favs.filter((x) => kept.has(x.i));
-    const favK = this._fit(this._want(c.fav_cols) || this._want(c.columns) || 2);
+    const fd = this._favDesign(), favK = this._fit(this._want(c.fav_cols) || this._want(c.columns) || 2, fd);
+    if (c.floors_on === false) {
+      // ohne Stockwerke: alle Räume in einem Raster, Favoriten nur ganz oben
+      const top = favs.filter((x) => kept.has(x.i));
+      let o = '';
+      if (top.length && !this._favsHidden()) o += `<div class="favs">${this._grid(top, favK, fd, true)}</div>`;
+      if (top.length) o += `<button class="fold tap" data-act="open" aria-expanded="${this._open}"><span></span>Alle Räume ${rcChev(this._open, 14)}<span></span></button>`;
+      if (this._open || !top.length) o += `<div class="all">${this._grid(infos, cols)}</div>`;
+      return o;
+    }
     const shut = c.floor_fold ? groups.filter((g) => this._closed(g.name)).map((g) => g.name) : [];
     const idsOf = (g, only) => {
       const mine = g.rooms.filter((i) => infos[i].fav), closed = shut.includes(g.name) && !only;
@@ -626,6 +717,7 @@ class RoomClimateCard extends HTMLElement {
       return floorFav ? [...mine, ...g.rooms.filter((i) => !infos[i].fav)] : g.rooms;
     };
     const kOf = (g) => this._fit(this._want(g.conf.cols) || this._want(c.columns) || 2);
+    const des = c.design;
     const flow = c.floor_layout === 'flow';
     const draw = (list) => (flow ? this._flow(list, infos, cols, kOf) : list.map(([g, ids, only, fi]) => this._section(g, ids, only, fi, infos, kOf(g))).join(''));
     const all = groups.map((g, fi) => [g, idsOf(g, false), false, fi]);
@@ -633,7 +725,7 @@ class RoomClimateCard extends HTMLElement {
     const hasFavs = topList.length > 0 || floorFav;
     let out = '';
     if (!this._favsHidden()) {
-      if (topList.length) out += `<div class="favs">${this._grid(topList, favK)}</div>`;
+      if (topList.length) out += `<div class="favs">${this._grid(topList, favK, fd, true)}</div>`;
       if (!this._open && floorFav) out += draw(withFav);
     }
     if (hasFavs) out += `<button class="fold tap" data-act="open" aria-expanded="${this._open}"><span></span>Alle Räume ${rcChev(this._open, 14)}<span></span></button>`;
@@ -642,9 +734,15 @@ class RoomClimateCard extends HTMLElement {
   }
 
   // Eine Zeile Felder: bei 1 oder 2 je Zeile flache Zeilen, ab 3 Kacheln
-  _grid(list, k) {
-    return k <= 2 ? `<div class="frs" style="--n:${k}">${list.map((x) => this._flat(x)).join('')}</div>`
-      : `<div class="grid" style="--cols:${k}">${list.map((x) => this._tile(x)).join('')}</div>`;
+  // Ein Raster Räume in der gewählten Darstellung; hl: alle Favoriten hervorheben (Favoritenbereich)
+  _grid(list, k, d = this._c.design, hl = false) {
+    if (d === 'felder' && k <= 2) return `<div class="frs" style="--n:${k}">${list.map((x) => this._flat(x, '', hl)).join('')}</div>`;
+    return `<div class="grid g-${d}" style="--cols:${k}">${list.map((x, n) => this._item(d, k, x, '', Math.floor(n / k), hl)).join('')}</div>`;
+  }
+  _item(d, k, x, place, row, hl) {
+    if (d === 'ringe') return this._ring(x, place, hl);
+    if (d === 'kompakt') return this._cell(x, place, this._c.compact_mirror !== false && row % 2 === 1, hl);
+    return k <= 2 ? this._flat(x, place, hl) : this._tile(x, place, hl);
   }
 
   _tone(g, fi) { return rcColor(g.conf.color, '') || (this._c.floor_tone === 'same' ? RC_TONE_SAME : RC_TONES[fi % RC_TONES.length]); }
@@ -658,26 +756,26 @@ class RoomClimateCard extends HTMLElement {
   _section(g, ids, only, fi, infos, k) {
     const c = this._c, fold = c.floor_fold && !only, closed = fold && this._closed(g.name);
     const tint = rcColor(g.conf.color, '');
-    return `<section class="fl${tint ? ' tint' : ''}"${tint ? ` style="--t:${tint}"` : ''}><div class="fk${fold ? ' tap' : ''}"${fold ? ` data-act="floor" data-f="${rcEsc(g.name)}" role="button" aria-expanded="${!closed}"` : ''}>${this._floorLabel(g, infos, fold, closed)}</div>${ids.length ? this._grid(ids.map((i) => infos[i]), k) : ''}</section>`;
+    return `<section class="fl${tint ? ' tint' : ''}"${tint ? ` style="--t:${tint}"` : ''}><div class="fk${fold ? ' tap' : ''}"${fold ? ` data-act="floor" data-f="${rcEsc(g.name)}" role="button" aria-expanded="${!closed}"` : ''}>${this._floorLabel(g, infos, fold, closed)}</div>${ids.length ? this._grid(ids.map((i) => infos[i]), k, this._c.design, only) : ''}</section>`;
   }
 
-  // Fortlaufend: 60 Spuren je Zeile, jedes Stockwerk hat eigene Felder je Zeile und kann eine Zeile mit anderen teilen.
+  // Fortlaufend: 840 Spuren je Zeile (teilbar durch 1 bis 8), jedes Stockwerk hat eigene Felder je Zeile und kann eine Zeile mit anderen teilen.
   // Teile eines Stockwerks in aufeinanderfolgenden Zeilen werden zu einem Rahmen verbunden (_frames).
   _flow(list, infos, cols, kOf) {
-    const c = this._c, gap = cols > 4 ? 10 : 12, join = c.floor_join !== false;
-    let row = 0, o = 0, lim = 60, out = '', gid = 0;
+    const c = this._c, des = c.design, gap = des === 'felder' ? (cols > 4 ? 10 : 12) : this._gap(des), join = c.floor_join !== false;
+    let row = 0, o = 0, lim = RC_T, out = '', gid = 0;
     // Zeilen, in denen ein Stockwerk beginnt, bekommen oben Platz für den Namen; sonst bleiben die Zeilen eng
     const tall = new Set();
-    const nextRow = () => { row += 1; o = 0; lim = 60; };
+    const nextRow = () => { row += 1; o = 0; lim = RC_T; };
     const room = (w) => { if (o + w > lim) nextRow(); };
     list.forEach(([g, ids, only, fi], pos) => {
-      const k = kOf(g), w = 60 / k, flat = k <= 2;
-      if (pos > 0 && g.conf.new_row && (o || lim < 60)) nextRow();
+      const k = kOf(g), w = RC_T / k;
+      if (pos > 0 && g.conf.new_row && (o || lim < RC_T)) nextRow();
       const fold = c.floor_fold && !only, closed = fold && this._closed(g.name), tone = this._tone(g, fi);
       const legend = (first) => `<span class="lg${first ? '' : ' again'}${fold && first ? ' tap' : ''}"${fold && first ? ` data-act="floor" data-f="${rcEsc(g.name)}" role="button" aria-expanded="${!closed}"` : ''}>${first ? this._floorLabel(g, infos, fold, closed, !!ids.length) : `<span class="fn ell">${rcEsc(g.conf.label || g.name)}</span>`}</span>`;
       if (!ids.length) {
         // zugeklappt: ein Feld mit dem Durchschnitt des Stockwerks
-        const cw = 60 / k;
+        const cw = RC_T / k;
         room(cw);
         gid += 1;
         const sum = this._avg(g.rooms.map((i) => infos[i])) || 'zugeklappt';
@@ -721,12 +819,12 @@ class RoomClimateCard extends HTMLElement {
         out += `<div class="ff@R${sg.row}:${sg.up ? 0 : 1}@" data-g="${gid}" style="--t:${tone};grid-row:${sg.row + 1};grid-column:${sg.start + 1} / ${sg.end + 1}">${sg.up ? '' : legend(si === 0)}</div>`;
         sg.ids.forEach(([i, at]) => {
           const place = `grid-row:${sg.row + 1};grid-column:${at + 1} / span ${w};`;
-          out += (flat ? this._flat(infos[i], place) : this._tile(infos[i], place)).replace(/^<div class="(fr|t) /, `<div class="$1@R${sg.row}:${sg.up ? 0 : 1}@ `);
+          out += this._item(des, k, infos[i], place, sg.row, only).replace(/^<div class="(fr|t|ro|cp) /, `<div class="$1@R${sg.row}:${sg.up ? 0 : 1}@ `);
         });
       });
     });
     out = out.replace(/@R(\d+):(\d)@/g, (m, r, st) => (tall.has(Number(r)) ? (st === '1' ? ' lr' : ' up') : ''));
-    return `<div class="flow" style="--g:${gap}px"><svg class="fsvg" aria-hidden="true"></svg>${out}</div>`;
+    return `<div class="flow d-${des}" style="--g:${gap}px"><svg class="fsvg" aria-hidden="true"></svg>${out}</div>`;
   }
 
   // Ein Umriss je Gruppe verbundener Teile (Ecken gerundet)
@@ -773,25 +871,49 @@ class RoomClimateCard extends HTMLElement {
     return { main: o.join(''), extra: k.join('') };
   }
   _bg(x) { return x.full && x.showT && this._v(x.t) ? `background:${x.tc};` : ''; }
-  _cls(x) { return `${this._v(x.t) || this._v(x.h) ? '' : ' na'}${x.full && x.showT && this._v(x.t) ? ' col' : ''}${x.fav ? ' hl' : ''}`; }
+  _cls(x, hl) { return `${this._v(x.t) || this._v(x.h) ? '' : ' na'}${x.full && x.showT && this._v(x.t) ? ' col' : ''}${(hl ? x.fav : x.mark) ? ' hl' : ''}`; }
   _style(x, place) { const s = place + this._bg(x); return s ? ` style="${s}"` : ''; }
 
   _bat(x) {
     return x.showB && x.lowBat ? `<span class="bat" title="Batterie schwach: ${this._fmt(x.b, 0)} %">${this._icon('mdi:battery-low', 16)}</span>` : '';
   }
 
-  _tile(x, place = '') {
-    const v = this._vals(x);
-    return `<div class="t tap${this._cls(x)}${this._c.show_icons ? ' si' : ''}" data-act="room" data-r="${x.i}"${this._style(x, place)} role="button" tabindex="0"><div class="ti">
-      ${this._sym(x, 22)}<div class="tn"><span class="ell">${rcEsc(x.name)}</span>${this._bat(x)}</div>
+  _tile(x, place = '', hl = false) {
+    const v = this._vals(x), br = x.label.includes('|');
+    return `<div class="t tap${this._cls(x, hl)}${this._c.show_icons ? ' si' : ''}" data-act="room" data-r="${x.i}"${this._style(x, place)} role="button" tabindex="0"><div class="ti">
+      ${this._sym(x, 22)}<div class="tn"><span class="${br ? 'two' : 'ell'}">${rcLabel(x.label)}</span>${this._bat(x)}</div>
       <div class="vs">${v.main}</div>${v.extra ? `<div class="vk">${v.extra}</div>` : ''}</div></div>`;
   }
 
   // Flache Zeile (bei 1 oder 2 Feldern je Zeile): Symbol, Name, Werte
-  _flat(x, place = '') {
+  _flat(x, place = '', hl = false) {
     const v = this._vals(x);
-    return `<div class="fr tap${this._cls(x)}" data-act="room" data-r="${x.i}"${this._style(x, place)} role="button" tabindex="0">
-      <div class="fw">${this._sym(x, 20)}<span class="zn"><span class="ell">${rcEsc(x.name)}</span>${this._bat(x)}</span>${v.extra ? `<span class="zx">${v.extra}</span>` : ''}<span class="zv">${v.main}</span></div></div>`;
+    return `<div class="fr tap${this._cls(x, hl)}" data-act="room" data-r="${x.i}"${this._style(x, place)} role="button" tabindex="0">
+      <div class="fw">${this._sym(x, 20)}<span class="zn"><span class="ell">${rcEsc(rcPlain(x.label))}</span>${this._bat(x)}</span>${v.extra ? `<span class="zx">${v.extra}</span>` : ''}<span class="zv">${v.main}</span></div></div>`;
+  }
+
+  // Ring: außen schmal die Feuchte, innen breiter die Temperatur (in feinen Abschnitten), beide Werte in der Mitte
+  _ring(x, place = '', hl = false) {
+    const s = x.s, S = 64, C = S / 2, grey = s.mode === 'off';
+    const tlo = s.tmin - s.ttol - 4, thi = s.tmax + s.ttol + 4, hlo = Math.max(0, s.hmin - s.htol - 15), hi = Math.min(100, s.hmax + s.htol + 20);
+    const T = this._v(x.t), H = this._v(x.h);
+    let g = '';
+    if (x.showH || x.showT) {
+      if (x.showH) g += rcSegRing(C, 29.5, 3, rcHZones(s, hlo, hi), hlo, hi, x.h, false, grey);
+      if (x.showT) g += rcSegRing(C, x.showH ? 23 : 27, 5.5, rcTZones(s, tlo, thi), tlo, thi, x.t, true, grey);
+    }
+    const tv = x.showT ? `<text x="${C}" y="${x.showH ? C + 1 : C + 4.5}" text-anchor="middle" class="rt">${T ? this._fmt(x.t) : '–'}<tspan class="ru" dx=".5" dy="-4.5">°C</tspan></text>` : '';
+    const hv = x.showH ? `<text x="${C}" y="${x.showT ? C + 13 : C + 4.5}" text-anchor="middle" class="${x.showT ? 'rh' : 'rt'}">${H ? this._fmt(x.h, 0) : '–'} %</text>` : '';
+    return `<div class="ro tap${this._cls(x, hl).replace(' col', '')}" data-act="room" data-r="${x.i}"${place ? ` style="${place}"` : ''} role="button" tabindex="0"><svg viewBox="0 0 ${S} ${S}" width="${S}" height="${S}" aria-hidden="true">${g}${tv}${hv}</svg><div class="rn"><span>${rcLabel(x.label)}</span>${this._bat(x)}</div></div>`;
+  }
+
+  // Kompakt (wie die bisherige button-card): Name und Umrandung mit beiden Werten, Farbe direkt in den Zahlen; down: Name unter den Werten
+  _cell(x, place = '', down = false, hl = false) {
+    const s = x.s, on = s.mode !== 'off';
+    const col = (v, c, ok) => (on && this._v(v) && c !== ok ? ` class="c" style="--c:${c}"` : '');
+    const vals = [x.showT ? `<b${col(x.t, x.tc, RC_TC.ok)}>${this._v(x.t) ? this._fmt(x.t) : '–'} °C</b>` : '', x.showH ? `<b${col(x.h, x.hc, RC_HC.ok)}>${this._v(x.h) ? this._fmt(x.h, 0) : '–'} %</b>` : ''].join('');
+    const nm = `<div class="cn"><span>${rcLabel(x.label)}</span></div>`, pill = `<div class="pl">${vals}${this._bat(x)}</div>`;
+    return `<div class="cp tap${this._cls(x, hl).replace(' col', '')}${down ? ' dn' : ''}" data-act="room" data-r="${x.i}"${place ? ` style="${place}"` : ''} role="button" tabindex="0"><div class="ci">${down ? pill + nm : nm + pill}</div></div>`;
   }
 
   // ---------- Bedienung ----------
@@ -993,10 +1115,11 @@ const RC_CSS = `
   .fc { display:flex; flex:none; }
   .grid { display:grid; grid-template-columns:repeat(var(--cols,3), minmax(0,1fr)); gap:8px; }
   .frs { display:grid; grid-template-columns:repeat(var(--n,1), minmax(0,1fr)); gap:6px 8px; }
-  /* Fortlaufend: 60 Spuren je Zeile, Rahmen als ein Umriss je Stockwerk */
-  .flow { position:relative; display:grid; grid-template-columns:repeat(60,minmax(0,1fr)); column-gap:0; row-gap:10px; margin:4px calc(var(--g,12px) / -2) 4px; }
-  .flow .t, .flow .fr { z-index:1; margin:0 calc(var(--g,12px) / 2); }
+  /* Fortlaufend: 840 Spuren je Zeile, Rahmen als ein Umriss je Stockwerk */
+  .flow { position:relative; display:grid; grid-template-columns:repeat(840,minmax(0,1fr)); column-gap:0; row-gap:10px; margin:4px calc(var(--g,12px) / -2) 4px; }
+  .flow .t, .flow .fr, .flow .ro, .flow .cp { z-index:1; margin:0 calc(var(--g,12px) / 2); }
   .flow .lr { margin-top:22px; }
+  .flow.d-kompakt { row-gap:2px; } .flow.d-ringe { row-gap:8px; }
   .flow .up { margin-bottom:22px; }
   .flow .ff.up { margin-bottom:18px; }
   .ff { position:relative; z-index:0; margin:-4px calc(var(--g,12px) / 2 - 4px); }
@@ -1043,6 +1166,44 @@ const RC_CSS = `
   /* Favoriten: Hervorhebung wie bei Shutter Plan */
   .t.hl, .fr.hl { box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--hl) var(--hlc,75%),transparent); }
   .t.hl:not(.col), .fr.hl:not(.col) { background:linear-gradient(165deg,color-mix(in srgb,var(--hl) var(--hla,22%),var(--soft)),color-mix(in srgb,var(--hl) var(--hlb,5%),var(--soft))); }
+  .tn .two { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.2; }
+  /* Spanne unter der Kopfzeile */
+  .rng { display:flex; align-items:center; gap:12px; margin-top:10px; padding:8px 12px 10px; border-radius:14px; background:var(--soft); }
+  .rbig { display:flex; flex-direction:column; flex:none; min-width:64px; font-variant-numeric:tabular-nums; }
+  .rbig .rl { font-size:10px; font-weight:700; color:var(--secondary-text-color); }
+  .rbig b { font-size:19px; font-weight:600; line-height:1.15; } .rbig small { font-size:11px; font-weight:400; opacity:.75; margin-left:1px; }
+  .rbars { flex:1; min-width:0; display:flex; flex-direction:column; gap:20px; padding-bottom:12px; }
+  .bar { position:relative; height:7px; border-radius:4px; background:color-mix(in srgb,var(--secondary-text-color) 18%,transparent); }
+  .bar .z { position:absolute; top:0; bottom:0; border-radius:4px; opacity:.45; }
+  .bar .m { position:absolute; top:-4px; width:5px; height:15px; margin-left:-2.5px; border-radius:3px; box-shadow:0 0 0 2px var(--soft); }
+  .bar small { position:absolute; top:11px; font-size:10px; color:var(--secondary-text-color); max-width:50%; font-variant-numeric:tabular-nums; }
+  .bar .bl { left:0; } .bar .br { right:0; text-align:right; }
+  /* Ringe */
+  .grid.g-ringe { gap:8px 6px; } .grid.g-kompakt { gap:0 4px; }
+  .ro { display:flex; flex-direction:column; align-items:center; min-width:0; border-radius:12px; }
+  .ro svg { display:block; flex:none; }
+  .rt { font-size:12.5px; font-weight:600; fill:var(--primary-text-color); font-variant-numeric:tabular-nums; }
+  .rt .ru { font-size:7px; font-weight:400; fill:var(--secondary-text-color); }
+  .rh { font-size:9.5px; fill:var(--secondary-text-color); font-variant-numeric:tabular-nums; }
+  .rn { display:flex; align-items:flex-start; justify-content:center; gap:2px; max-width:100%; min-height:24px; margin-top:1px; font-size:10.5px; font-weight:600; line-height:12px; text-align:center; }
+  .rn span { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+  .rn .bat ha-icon { --mdc-icon-size:12px !important; }
+  .ro.hl .rn { color:color-mix(in srgb,var(--hl) 55%,#000); } .dark .ro.hl .rn { color:color-mix(in srgb,var(--hl) var(--hlc,75%),var(--primary-text-color)); }
+  .ro.hl svg { border-radius:50%; background:radial-gradient(circle,color-mix(in srgb,var(--hl) var(--hla,22%),transparent) 0 48%,transparent 70%); }
+  /* Kompakt */
+  .cp { container-type:inline-size; min-width:0; }
+  .ci { display:flex; flex-direction:column; align-items:center; }
+  .cn { display:flex; align-items:flex-end; justify-content:center; width:100%; height:28px; font-size:12px; line-height:14px; text-align:center; }
+  .cp.dn .cn { align-items:flex-start; }
+  .cn span { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+  .pl { position:relative; box-sizing:border-box; width:100%; max-width:74px; margin:4px 0; padding:3px 0; border-radius:14px; box-shadow:inset 0 0 0 1px var(--divider-color); text-align:center; font-size:13px; line-height:16px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .pl b { display:block; font-weight:400; }
+  .pl b.c { color:color-mix(in srgb,var(--c) 55%,#000); font-weight:500; } .dark .pl b.c { color:var(--c); }
+  .pl .bat { position:absolute; right:-3px; top:-5px; } .pl .bat ha-icon { --mdc-icon-size:12px !important; }
+  .cp.hl .pl { box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--hl) var(--hlc,75%),transparent); background:linear-gradient(165deg,color-mix(in srgb,var(--hl) var(--hla,22%),transparent),color-mix(in srgb,var(--hl) var(--hlb,5%),transparent)); }
+  @container (max-width: 62px) { .cn { font-size:10px; line-height:11.5px; height:23px; } .pl { font-size:10.5px; line-height:13px; padding:2px 0; margin:3px 0; border-radius:11px; } }
+  @container (max-width: 46px) { .cn { font-size:9.5px; line-height:11px; height:22px; } .pl { font-size:9.5px; line-height:12px; letter-spacing:-.2px; } }
+  .all { margin-top:8px; }
   /* schmale Kacheln (viele je Zeile): kleiner, bei sehr schmalen Werte untereinander */
   @container (max-width: 130px) {
     .ti { padding:6px 7px 7px; gap:3px 6px; } .tn { font-size:11.5px; } .sym { width:22px; height:22px; }
@@ -1196,19 +1357,28 @@ class RoomClimateCardEditor extends HTMLElement {
   // ---------- Reiter Anzeige ----------
   _tabView() {
     const c = this._c;
-    const want = [1, 2, 3, 4, 5, 6].includes(Number(c.columns)) ? Number(c.columns) : 2;
+    const want = [1, 2, 3, 4, 5, 6, 7, 8].includes(Number(c.columns)) ? Number(c.columns) : 2;
+    const des = rcDesign(c.design);
     const style = RC_STYLES.find(([v]) => v === c.icon_style)?.[1] || '3D';
     const rooms = this._config.rooms || [];
     const favN = rooms.filter((r) => r.favorite).length;
     const str = Math.max(0, Math.min(100, rcNum(c.highlight_strength, 50)));
 
     const karte = `<em>Titel</em>${this._text('data-cfg-text="name"', this._config.name, 'ohne Titel')}
-      <em>Felder je Zeile</em>${this._chips('data-cfg="columns" data-n', want, [1, 2, 3, 4, 5, 6].map((n) => [n, String(n)]))}
-      <p>Bei 1 oder 2 erscheinen flache Zeilen, ab 3 Kacheln. Auf schmalen Bildschirmen werden es automatisch weniger.</p>
+      <em>Darstellung ${this._info('design')}</em>${this._help('design', '<b>Felder:</b> Kacheln mit Temperatur und Feuchte untereinander, bei 1 oder 2 je Zeile flache Zeilen.<br><b>Ringe:</b> ein Ring je Raum, außen schmal die Feuchte, innen breiter die Temperatur, beide Werte in der Mitte.<br><b>Kompakt:</b> Name und Umrandung mit beiden Werten, Farbe direkt in den Zahlen, bis zu 8 je Zeile.<br>Die Favoriten können eine eigene Darstellung haben (unter Favoriten).')}
+      ${this._chips('data-cfg="design"', des, RC_DESIGNS)}
+      <em>Felder je Zeile</em>${this._chips('data-cfg="columns" data-n', want, [1, 2, 3, 4, 5, 6, 7, 8].map((n) => [n, String(n)]), true)}
+      <p>Auf schmalen Bildschirmen werden es nur dann weniger, wenn die Felder sonst nicht lesbar wären.</p>
+      ${des === 'kompakt' ? this._switch('data-cfg-bool="compact_mirror"', c.compact_mirror !== false, 'Namen in jeder zweiten Zeile unter den Werten') : ''}
       <em>Kopfzeile antippen ${this._info('head')}</em>${this._help('head', '<b>Alles darunter:</b> ein Tipp lässt nur die Kopfzeile stehen, der nächste holt die vorige Ansicht zurück.<br><b>Favoriten:</b> ein Tipp klappt nur den Favoritenbereich auf und zu.<br><b>Nichts:</b> die Kopfzeile reagiert nicht.<br>Die Leiste Alle Räume (nur mit Favoriten) klappt die Stockwerke. Jedes Gerät merkt sich seine Ansicht.')}
       ${this._chips('data-cfg="head_tap"', c.head_tap, RC_HEAD)}
       ${this._switch('data-cfg-bool="show_summary"', c.show_summary, 'Zusammenfassung in der Kopfzeile')}
       ${c.show_summary ? `<div class="sub">${RC_SUMMARY.map(([k, t]) => this._switch(`data-sum="${k}"`, this._sumItems().includes(k), t) + (k === 'rooms' && this._sumItems().includes('rooms') ? this._sumRooms() : '')).join('')}</div><p>Die Zusammenfassung bleibt einzeilig; was nicht passt, wird mit … gekürzt.</p>` : ''}
+      ${this._switch('data-cfg-bool="show_range"', c.show_range, 'Spanne unter der Kopfzeile (Ø, Min und Max)')}
+      ${c.show_range ? `<div class="sub"><em>Räume für die Spanne ${this._info('range')}</em>${this._help('range', 'Ohne Auswahl fließen alle Räume mit Farben ein (z. B. ohne Außen). Der große Wert ist der Mittelwert, die Striche im Balken zeigen Min, Ø und Max, der getönte Bereich den Komfortbereich.')}
+        ${this._rangeRooms('range_rooms')}
+        ${this._switch('data-cfg-bool="range_split"', c.range_split, 'Feuchte mit eigener Raumauswahl')}
+        ${c.range_split ? this._rangeRooms('range_rooms_h') : ''}</div>` : ''}
       ${this._switch('data-cfg-bool="show_info"', c.show_info, 'Info-Symbol mit Farberklärung')}
       ${c.show_icons ? this._foldBox('symhead', 'Symbol der Kopfzeile', this._picker('head', 0, c.head_icon, c.head_icon_style, 'Standard'), `<span class="mini">${this._symOf(c.head_icon || 'shi:temperatursensor', c.head_icon_style)}</span>`) : ''}`;
 
@@ -1217,21 +1387,23 @@ class RoomClimateCardEditor extends HTMLElement {
       <p>Symbol und Form je Raum unter Räume, je Stockwerk unter Stockwerke.</p>` : ''}`;
 
     const flow = c.floor_layout === 'flow';
-    const etagen = `<em>Anordnung ${this._info('floors')}</em>${this._help('floors', '<b>Fortlaufend in der Reihe:</b> ein Stockwerk beginnt nicht in einer neuen Zeile, sondern setzt die Reihe des vorigen fort. Jedes Stockwerk hat einen eigenen Rahmen mit seinem Namen, auch wenn es mitten in der Zeile endet oder in der nächsten weitergeht.<br><b>Verbinden:</b> geht ein Stockwerk über mehrere Zeilen, bilden die Teile einen durchgehenden Rahmen, soweit sie übereinanderliegen.<br><b>Wechselnd:</b> benachbarte Stockwerke haben abwechselnd andere Pastelltöne. <b>Einheitlich:</b> alle Rahmen im gleichen Ton.<br><b>Untereinander:</b> jedes Stockwerk in voller Breite.<br>Je Stockwerk unter Stockwerke: Reihenfolge, Felder je Zeile, Rahmenfarbe, unvollständige und letzte Zeile, Beginn in neuer Zeile.')}
+    const fon = c.floors_on !== false;
+    const etagen = `${this._switch('data-cfg-bool="floors_on"', fon, 'Nach Stockwerken gruppieren')}${fon ? '' : '<p>Alle Räume stehen in einem Raster ohne Rahmen, in der Reihenfolge der Raumliste.</p>'}${fon ? `<em>Anordnung ${this._info('floors')}</em>${this._help('floors', '<b>Fortlaufend in der Reihe:</b> ein Stockwerk beginnt nicht in einer neuen Zeile, sondern setzt die Reihe des vorigen fort. Jedes Stockwerk hat einen eigenen Rahmen mit seinem Namen, auch wenn es mitten in der Zeile endet oder in der nächsten weitergeht.<br><b>Verbinden:</b> geht ein Stockwerk über mehrere Zeilen, bilden die Teile einen durchgehenden Rahmen, soweit sie übereinanderliegen.<br><b>Wechselnd:</b> benachbarte Stockwerke haben abwechselnd andere Pastelltöne. <b>Einheitlich:</b> alle Rahmen im gleichen Ton.<br><b>Untereinander:</b> jedes Stockwerk in voller Breite.<br>Je Stockwerk unter Stockwerke: Reihenfolge, Felder je Zeile, Rahmenfarbe, unvollständige und letzte Zeile, Beginn in neuer Zeile.')}
       ${this._chips('data-cfg="floor_layout"', c.floor_layout, [['flow', 'Fortlaufend in der Reihe'], ['stacked', 'Untereinander']])}
       ${flow ? this._switch('data-cfg-bool="floor_join"', c.floor_join, 'Rahmen eines Stockwerks über mehrere Zeilen verbinden') : ''}
       ${flow ? `<em>Farbe der Rahmen</em>${this._chips('data-cfg="floor_tone"', c.floor_tone, [['alt', 'Wechselnd'], ['same', 'Einheitlich']])}` : ''}
       ${this._switch('data-cfg-bool="floor_fold"', c.floor_fold, 'Antippen des Stockwerknamens klappt auf und zu')}
       ${this._switch('data-cfg-bool="floor_summary"', c.floor_summary, 'Durchschnitt beim Stockwerk anzeigen')}
-      <em>Je Stockwerk (Reihenfolge am Griff &#8801;, antippen zum Einstellen)</em>${this._floorList()}`;
+      <em>Je Stockwerk (Reihenfolge am Griff &#8801;, antippen zum Einstellen)</em>${this._floorList()}` : ''}`;
 
-    const top = c.fav_place !== 'floor';
+    const top = c.fav_place !== 'floor' || !fon;
     const favs = `<em>Favoriten ${this._info('favs')}</em>${this._help('favs', 'Favoriten sind Räume, die du schnell im Blick haben willst. Sie sind immer farbig hervorgehoben (Stärke 0 % schaltet die Farbe ab).<br><b>Ganz oben:</b> eigener Bereich unter der Kopfzeile mit eigener Zahl Felder je Zeile; je Favorit wählbar, ob er dort steht, sonst ist er nur in seinem Stockwerk hervorgehoben.<br><b>Im Stockwerk oben:</b> Favoriten stehen vor den anderen Räumen ihres Stockwerks; je Favorit wählbar, ob er bei zugeklappter Karte bzw. zugeklapptem Stockwerk sichtbar bleibt.<br>Gibt es Favoriten, klappt die Leiste Alle Räume die Stockwerke ein und aus.')}
-      ${this._chips('data-cfg="fav_place"', c.fav_place, [['top', 'Ganz oben'], ['floor', 'Im Stockwerk oben']])}
-      ${top ? `<em>Felder je Zeile</em>${this._chips('data-cfg="fav_cols" data-n', [1, 2, 3, 4, 5, 6].includes(Number(c.fav_cols)) ? Number(c.fav_cols) : 0, [[0, 'Wie Karte'], ...[1, 2, 3, 4, 5, 6].map((x) => [x, String(x)])], true)}`
+      ${fon ? this._chips('data-cfg="fav_place"', c.fav_place, [['top', 'Ganz oben'], ['floor', 'Im Stockwerk oben']]) : ''}
+      ${top ? `<em>Darstellung</em>${this._chips('data-cfg="fav_design"', rcDesign(c.fav_design, ''), [['', 'Wie Karte'], ...RC_DESIGNS])}
+      <em>Felder je Zeile</em>${this._chips('data-cfg="fav_cols" data-n', [1, 2, 3, 4, 5, 6, 7, 8].includes(Number(c.fav_cols)) ? Number(c.fav_cols) : 0, [[0, 'Wie Karte'], ...[1, 2, 3, 4, 5, 6, 7, 8].map((x) => [x, String(x)])], true)}`
     : this._switch('data-cfg-bool="fav_floor_keep"', c.fav_floor_keep, 'Auch bei zugeklapptem Stockwerk zeigen')}
       <em>${top ? 'Favoriten und Favoritenbereich' : 'Favoriten und zugeklappt sichtbar'}</em>
-      ${rooms.length ? rooms.map((r, i) => this._switch(`data-room-fav="${i}"`, !!r.favorite, rcEsc(this._roomTitle(r))) + (r.favorite ? `<div class="sub">${this._switch(`data-room-keep="${i}"`, r.fav_keep !== false, top ? 'Im Favoritenbereich' : 'Zugeklappt sichtbar')}</div>` : '')).join('') : '<p>Noch keine Räume.</p>'}
+      ${rooms.length ? rooms.map((r, i) => this._switch(`data-room-fav="${i}"`, !!r.favorite, rcEsc(this._roomTitle(r))) + (r.favorite ? `<div class="sub">${this._favSubs(r, i, top)}</div>` : '')).join('') : '<p>Noch keine Räume.</p>'}
       ${this._colorPicker('highlight_color', 'Farbe der Hervorhebung', c.highlight_color, '#FFE8A2')}
       <em>Stärke der Hervorhebung</em>${this._pct('highlight_strength', str, 'Stärke der Hervorhebung')}`;
 
@@ -1239,13 +1411,22 @@ class RoomClimateCardEditor extends HTMLElement {
       ${c.tap_action === 'popup' ? `<em>Verlauf startet mit</em>${this._chips('data-cfg="history_hours" data-n', c.history_hours, [[6, '6 h'], [24, '24 h'], [72, '3 Tage'], [168, '7 Tage']])}` : ''}
       ${this._colorPicker('accent_color', 'Akzentfarbe (Temperaturlinie, aktive Knöpfe)', c.accent_color, RC_COL.accent)}`;
 
-    return this._group('karte', 'Karte', `${want} je Zeile, Kopfzeile: ${RC_HEAD.find(([v]) => v === c.head_tap)?.[1].toLowerCase() || 'alles darunter'}`, karte)
+    return this._group('karte', 'Karte', `${RC_DESIGNS.find(([v]) => v === des)[1]}, ${want} je Zeile, Kopfzeile: ${RC_HEAD.find(([v]) => v === c.head_tap)?.[1].toLowerCase() || 'alles darunter'}`, karte)
       + this._group('symbole', 'Symbole', c.show_icons ? `Form ${style}` : 'aus', symbole)
-      + this._group('etagen', 'Stockwerke', flow ? 'fortlaufend in der Reihe' : 'untereinander', etagen)
+      + this._group('etagen', 'Stockwerke', !fon ? 'aus' : flow ? 'fortlaufend in der Reihe' : 'untereinander', etagen)
       + this._group('favoriten', 'Favoriten', `${favN ? `${favN} Favoriten` : 'keine Favoriten'}, ${top ? 'ganz oben' : 'im Stockwerk'}, Hervorhebung ${str} %`, favs)
       + this._group('tippen', 'Antippen und Verlauf', { popup: 'Verlauf', 'more-info': 'Details', none: 'nichts' }[c.tap_action] || '', tippen);
   }
 
+  _favSubs(r, i, top) {
+    return this._switch(`data-room-keep="${i}"`, r.fav_keep !== false, top ? 'Im Favoritenbereich' : 'Zugeklappt sichtbar')
+      + this._switch(`data-room-mark="${i}"`, r.fav_highlight !== false, 'In der Hauptkarte hervorheben');
+  }
+  // Räume für die Spanne (beliebig viele, leer = alle mit Farben)
+  _rangeRooms(key) {
+    const sel = Array.isArray(this._config[key]) ? this._config[key] : [], rooms = (this._config.rooms || []).filter((r) => rcRoomKey(r));
+    return `<div class="chips wrap pick">${rooms.map((r) => { const k = rcRoomKey(r), on = sel.includes(k); return `<button data-rangeroom="${rcEsc(k)}" data-set="${key}" class="${on ? 'sel' : ''}" aria-pressed="${on}">${rcEsc(this._roomTitle(r))}</button>`; }).join('')}</div><p>${key === 'range_rooms_h' ? 'Feuchte: ' : ''}${sel.length ? `${sel.length} gewählt` : 'alle Räume mit Farben'}</p>`;
+  }
   _sumItems() { return Array.isArray(this._config.summary) ? this._config.summary : RC_DEFAULTS.summary; }
   // bis zu 4 Räume für die Kopfzeile, Reihenfolge der Auswahl gilt
   _sumRooms() {
@@ -1300,18 +1481,20 @@ class RoomClimateCardEditor extends HTMLElement {
   _tabRooms() {
     const c = this._c, rooms = this._config.rooms || [];
     const floors = this._floorsAll().map((f) => f.name);
-    const top = c.fav_place !== 'floor';
+    const top = c.fav_place !== 'floor' || c.floors_on === false;
     const list = rooms.map((r, i) => {
       const open = this._open.rooms === i;
       const s = rcRoom(c, r);
       const own = Array.isArray(r.fields) && r.fields.length;
       const body = open ? `<div class="body">
         <em>Name</em>${this._text(`data-room-text="name" data-i="${i}"`, r.name, this._hass?.areas?.[r.area]?.name || '')}
+        <em>Kurzname in der Karte ${this._info(`short${i}`)}</em>${this._help(`short${i}`, 'Steht nur in den Feldern, Ringen und der kompakten Ansicht, z. B. HWR statt Hauswirtschaftsraum. Ein senkrechter Strich | setzt den Zeilenumbruch selbst: Hauswirt|schaftsraum ergibt Hauswirt- und schaftsraum, Kleines|Zimmer zwei Zeilen ohne Bindestrich. Kopfzeile und Verlauf zeigen den Namen.')}
+        ${this._text(`data-room-text="short" data-i="${i}"`, r.short, rcPlain(this._roomTitle(r)))}
         <em>Stockwerk</em>${this._chips(`data-room="floor" data-i="${i}"`, r.floor || '', [['', 'Aus Home Assistant'], ...floors.map((f) => [f, rcEsc(f)])], true)}
         <div class="haf" data-i="${i}" data-keep></div>
         ${this._foldBox(`symr${i}`, 'Symbol', this._picker('rooms', i, r.icon, r.icon_style, 'Auto'), `<span class="mini">${this._symOf(r.icon, r.icon_style, this._roomTitle(r))}</span>`)}
         ${this._switch(`data-room-fav="${i}"`, !!r.favorite, 'Favorit (hervorgehoben)')}
-        ${r.favorite ? `<div class="sub">${this._switch(`data-room-keep="${i}"`, r.fav_keep !== false, top ? 'Im Favoritenbereich' : 'Zugeklappt sichtbar')}</div>` : ''}
+        ${r.favorite ? `<div class="sub">${this._favSubs(r, i, top)}</div>` : ''}
         ${this._switch(`data-room-own="${i}"`, own, 'Eigene Auswahl der Werte')}
         ${own ? `<div class="sub">${Object.entries(RC_FIELDS).map(([f, t]) => this._switch(`data-room-field="${f}" data-i="${i}"`, s.fields.includes(f), t)).join('')}</div>` : ''}
         <em>Farben</em>${this._chips(`data-room="color_mode" data-i="${i}"`, r.color_mode || '', [['', 'Wie Karte'], ...RC_MODES], true)}
@@ -1345,7 +1528,7 @@ class RoomClimateCardEditor extends HTMLElement {
       const body = open ? `<div class="body">
         <em>Name (wie in Home Assistant bzw. beim Raum)</em>${this._text(`data-floor-text="name" data-i="${i}"`, f.name)}
         <em>Anzeigename</em>${this._text(`data-floor-text="label" data-i="${i}"`, f.label, f.name || '')}
-        <em>Felder je Zeile</em>${this._chips(`data-floor="cols" data-n data-i="${i}"`, f.cols || 0, [[0, 'Standard'], ...[1, 2, 3, 4, 5, 6].map((n) => [n, String(n)])], true)}
+        <em>Felder je Zeile</em>${this._chips(`data-floor="cols" data-n data-i="${i}"`, f.cols || 0, [[0, 'Standard'], ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => [n, String(n)])], true)}
         ${this._foldBox(`fcol${i}`, 'Farbe des Rahmens', `<div class="fsw">${[['Standard', ''], ...RC_FLOOR_COLORS].map(([name, hex]) => `<button data-floor="color" data-i="${i}" data-v="${hex}" class="${col === hex ? 'on' : ''}" ${hex ? `style="background:${hex}"` : ''} aria-label="${name}">${name}</button>`).join('')}</div>`, `<s style="background:${shown}"></s>`)}
         ${flow ? `<em>Unvollständige Zeile</em>${this._chips(`data-floor="lead" data-i="${i}"`, f.lead === 'start' ? 'start' : '', [['', 'Unten'], ['start', 'Oben, rechts']])}
         <em>Letzte Zeile</em>${this._chips(`data-floor="right" data-i="${i}"`, f.right ? '1' : '', [['', 'Linksbündig'], ['1', 'Rechtsbündig']])}
@@ -1479,6 +1662,12 @@ class RoomClimateCardEditor extends HTMLElement {
     q('[data-room-num]', 'change', (el) => this._roomSet(Number(el.dataset.i), el.dataset.roomNum, num(el)));
     q('[data-room-fav]', 'change', (el) => this._roomSet(Number(el.dataset.roomFav), 'favorite', el.checked));
     q('[data-room-keep]', 'change', (el) => { const i = Number(el.dataset.roomKeep), r = { ...this._config.rooms[i] }; if (el.checked) delete r.fav_keep; else r.fav_keep = false; this._room(i, r); });
+    q('[data-room-mark]', 'change', (el) => { const i = Number(el.dataset.roomMark), r = { ...this._config.rooms[i] }; if (el.checked) delete r.fav_highlight; else r.fav_highlight = false; this._room(i, r); });
+    q('[data-rangeroom]', 'click', (el) => {
+      const key = el.dataset.set, k = el.dataset.rangeroom, l = Array.isArray(this._config[key]) ? [...this._config[key]] : [];
+      const i = l.indexOf(k); if (i >= 0) l.splice(i, 1); else l.push(k);
+      this._setPath(key, l.length ? l : '');
+    });
     q('[data-room-own]', 'change', (el) => { const i = Number(el.dataset.roomOwn); this._roomSet(i, 'fields', el.checked ? [...this._c.fields] : []); });
     q('[data-room-field]', 'change', (el) => { const i = Number(el.dataset.i); this._roomSet(i, 'fields', [...this.shadowRoot.querySelectorAll(`[data-room-field][data-i="${i}"]`)].filter((x) => x.checked).map((x) => x.dataset.roomField)); });
     // Stockwerke

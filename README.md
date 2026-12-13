@@ -28,7 +28,10 @@ Breite Ansicht mit Favoriten oben und Stockwerken fortlaufend in der Reihe:
 - Stockwerke kommen aus Home Assistant (Bereich → Etage), lassen sich aber je Raum überschreiben; Räume ohne Etage (z. B. Terrasse) sammeln sich unter „Außen“
 - Standardwerte Temperatur und Feuchte; je Karte und je Raum zuschaltbar: Schimmelindikator, Taupunkt (aus Temperatur und Feuchte berechnet) und Batterie (Warnsymbol erst unter einer einstellbaren Schwelle)
 - Symbole aus den [Smart-Home-Icons](https://github.com/LinnFidelius/smart-home-icons) (ab 1.6.0) in sieben Formen: 3D, 3D mit Sockel, 2D, 2D mit Sockel, Icon, Icon mit Sockel, Linie; Form für die Karte und je Raum bzw. Stockwerk wählbar, die Auswahl zeigt je Form einen eigenen Reiter; ohne Auswahl passend zum Raumnamen; abschaltbar
-- Dezent als Standard: neutrale Felder, ein farbiger Streifen an Temperatur und Feuchte zeigt den Zustand (grün im Komfortbereich, gelb knapp darüber, rot deutlich zu warm, hellblau knapp und blau deutlich zu kalt); gleiches gilt für Feuchte und Schimmelindikator
+- Drei Darstellungen, für Favoriten und übrige Räume getrennt wählbar: Felder, Ringe (außen Feuchte, innen Temperatur, beide in Abschnitten) und kompakt (bis 8 je Zeile, Farbe direkt in den Zahlen)
+- Spanne unter der Kopfzeile mit Ø, Min und Max für Temperatur und Feuchte, Räume dafür wählbar
+- Kurzname je Raum mit selbst gesetztem Zeilenumbruch
+- Dezent als Standard: neutrale Felder, ein farbiger Streifen an Temperatur und Feuchte zeigt den Zustand (Temperatur: grün im Komfortbereich, gelb knapp darüber, rot deutlich zu warm, mint knapp und flieder deutlich zu kalt; Feuchte in Blautönen von blass/trocken bis kräftig/feucht)
 - Farblogik wählbar, auch je Raum: Streifen, Komfortbereich oder Farbverlauf (jeweils mit farbigem Feld) oder keine Farben
 - Komfortbereich, Toleranzen und Schwellen für alle Räume einstellbar und je Raum überschreibbar
 - Verlauf im Pop-up mit Temperatur und Feuchte auf eigenen Achsen, Zeitraum 6 h, 24 h, 3 Tage oder 7 Tage; Tippen oder Ziehen im Diagramm zeigt die Werte an dieser Stelle
@@ -96,7 +99,13 @@ rooms:
 | Option | Standard | Beschreibung |
 |---|---|---|
 | `name` | – | Titel; leer = ohne Titel |
-| `columns` | `2` | Felder je Zeile (1 bis 6); 1 oder 2 = flache Zeilen, ab 3 Kacheln |
+| `design` | `felder` | Darstellung: `felder` (Kacheln, bei 1 oder 2 je Zeile flache Zeilen), `ringe` (ein Ring je Raum: außen Feuchte, innen Temperatur) oder `kompakt` (Name und Umrandung mit beiden Werten, Farbe in den Zahlen) |
+| `columns` | `2` | Felder je Zeile (1 bis 8) |
+| `compact_mirror` | `true` | bei `kompakt`: in jeder zweiten Zeile stehen die Namen unter den Werten |
+| `floors_on` | `true` | nach Stockwerken gruppieren; `false` = alle Räume in einem Raster |
+| `show_range` | `true` | Spanne unter der Kopfzeile: Ø groß, je ein Balken für Temperatur und Feuchte mit Min, Ø und Max |
+| `range_rooms` | – | Räume für die Spanne (Temperatursensor bzw. Bereich); leer = alle Räume mit Farben |
+| `range_split`, `range_rooms_h` | `false`, – | Feuchte mit eigener Raumauswahl |
 | `head_tap` | `all` | Antippen der Kopfzeile: `all` (nur Kopfzeile stehen lassen), `favs` (Favoritenbereich auf/zu) oder `none` |
 | `show_summary` | `true` | Zusammenfassung in der Kopfzeile |
 | `summary` | `[temp, hum, out]` | Inhalt der Zusammenfassung: `rooms` (Räume aus `summary_rooms`), `temp` (Ø Temperatur), `hum` (Ø Feuchte), `range` (Temperatur von bis), `hum_max` (höchste Feuchte), `out` (Räume außerhalb des Komfortbereichs), `bat` (Batterie schwach) |
@@ -111,7 +120,8 @@ rooms:
 | `floor_fold` | `true` | Antippen des Stockwerknamens klappt auf und zu |
 | `floor_summary` | `true` | Durchschnitt beim Stockwerk |
 | `fav_place` | `top` | Favoriten `top` (eigener Bereich unter der Kopfzeile) oder `floor` (oben in ihrem Stockwerk) |
-| `fav_cols` | `0` | Felder je Zeile im Favoritenbereich; 0 = wie Karte |
+| `fav_design` | – | Darstellung des Favoritenbereichs (`felder`, `ringe`, `kompakt`); leer = wie Karte |
+| `fav_cols` | `0` | Felder je Zeile im Favoritenbereich (1 bis 8); 0 = wie Karte |
 | `fav_floor_keep` | `true` | bei `floor`: sichtbare Favoriten auch bei zugeklapptem Stockwerk zeigen |
 | `highlight_color` | `#FFE8A2` | Farbe der Hervorhebung von Favoriten |
 | `highlight_strength` | `50` | Stärke der Hervorhebung in % (0 = keine Farbe) |
@@ -124,7 +134,7 @@ rooms:
 | `gradient` | – | `min` 15 (blau) und `max` 28 (rot) in °C |
 | `mold` | – | `warn` 60 (gelb ab) und `crit` 80 (rot ab) in % |
 | `battery_warn` | `20` | Batteriewarnung unter diesem Wert (%) |
-| `floors` | – | Liste mit `name` (wie bei `rooms.floor`), `label` (Anzeigename), `icon`, `icon_style`, `cols` (Felder je Zeile 1 bis 6), `color` (Rahmenfarbe), `lead: start` (unvollständige Zeile oben rechts), `right: true` (letzte Zeile rechtsbündig), `new_row: true` (in neuer Zeile beginnen); legt die Reihenfolge fest. Ohne Liste sortiert die Karte nach Etagenhöhe aus Home Assistant, oberstes Stockwerk zuerst |
+| `floors` | – | Liste mit `name` (wie bei `rooms.floor`), `label` (Anzeigename), `icon`, `icon_style`, `cols` (Felder je Zeile 1 bis 8), `color` (Rahmenfarbe), `lead: start` (unvollständige Zeile oben rechts), `right: true` (letzte Zeile rechtsbündig), `new_row: true` (in neuer Zeile beginnen); legt die Reihenfolge fest. Ohne Liste sortiert die Karte nach Etagenhöhe aus Home Assistant, oberstes Stockwerk zuerst |
 | `rooms` | – | Liste der Räume, siehe unten |
 
 Je Raum (`rooms`):
@@ -132,12 +142,14 @@ Je Raum (`rooms`):
 | Option | Beschreibung |
 |---|---|
 | `name` | Anzeigename (sonst Name des Bereichs) |
+| `short` | Kurzname nur in der Karte (Felder, Ringe, kompakt), z. B. `HWR`; `\|` setzt den Zeilenumbruch selbst (`Hauswirt\|schaftsraum`) |
 | `area` | Bereich in Home Assistant; liefert das Stockwerk |
 | `floor` | Stockwerk, überschreibt den Bereich (z. B. `Außen`) |
 | `icon` | Symbol: `shi:<name>` aus den Smart-Home-Icons (z. B. `shi:sofa`) oder ein Home-Assistant-Symbol wie `mdi:sofa`; leer = automatisch nach Raumname |
 | `icon_style` | Form nur für diesen Raum (Werte wie `icon_style` der Karte) |
 | `favorite` | `true` = Favorit (hervorgehoben) |
 | `fav_keep` | `false` = nicht im Favoritenbereich bzw. zugeklappt nicht sichtbar |
+| `fav_highlight` | `false` = in der Hauptkarte nicht hervorheben |
 | `temperature`, `humidity`, `mold`, `battery` | Sensoren des Raums; alle optional außer mindestens einem |
 | `fields` | Angezeigte Werte nur für diesen Raum |
 | `color_mode` | `subtle`, `comfort`, `gradient` oder `off` nur für diesen Raum |
