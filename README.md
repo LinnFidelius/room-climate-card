@@ -28,10 +28,10 @@ Breite Ansicht mit Favoriten oben und Stockwerken fortlaufend in der Reihe:
 - Stockwerke kommen aus Home Assistant (Bereich → Etage), lassen sich aber je Raum überschreiben; Räume ohne Etage (z. B. Terrasse) sammeln sich unter „Außen“
 - Standardwerte Temperatur und Feuchte; je Karte und je Raum zuschaltbar: Schimmelindikator, Taupunkt (aus Temperatur und Feuchte berechnet) und Batterie (Warnsymbol erst unter einer einstellbaren Schwelle)
 - Symbole aus den [Smart-Home-Icons](https://github.com/LinnFidelius/smart-home-icons) (ab 1.6.0) in sieben Formen: 3D, 3D mit Sockel, 2D, 2D mit Sockel, Icon, Icon mit Sockel, Linie; Form für die Karte und je Raum bzw. Stockwerk wählbar, die Auswahl zeigt je Form einen eigenen Reiter; ohne Auswahl passend zum Raumnamen; abschaltbar
-- Drei Darstellungen, für Favoriten und übrige Räume getrennt wählbar: Felder, Ringe (außen Feuchte, innen Temperatur, beide in Abschnitten) und kompakt (bis 8 je Zeile, Farbe direkt in den Zahlen)
-- Spanne unter der Kopfzeile mit Ø, Min und Max für Temperatur und Feuchte, Räume dafür wählbar
+- Drei Darstellungen, für Favoriten und übrige Räume getrennt wählbar: Felder, Ringe (außen Temperatur, innen Feuchte, beide in Abschnitten) und kompakt (bis 8 je Zeile, Farbe direkt in den Zahlen)
+- Zwei Balken in der Kopfzeile mit Min, Ø und Max für Temperatur und Feuchte, Räume dafür wählbar
 - Kurzname je Raum mit selbst gesetztem Zeilenumbruch
-- Dezent als Standard: neutrale Felder, ein farbiger Streifen an Temperatur und Feuchte zeigt den Zustand (Temperatur: grün im Komfortbereich, gelb knapp darüber, rot deutlich zu warm, mint knapp und flieder deutlich zu kalt; Feuchte in Blautönen von blass/trocken bis kräftig/feucht)
+- Dezent als Standard: neutrale Felder, ein farbiger Streifen an Temperatur und Feuchte zeigt den Zustand (Temperatur: grün im Komfortbereich, gelb knapp darüber, rot deutlich zu warm, petrol knapp und blau deutlich zu kalt; Feuchte: hellblau im Komfortbereich, orange knapp und rot deutlich zu feucht, grau zu trocken)
 - Farblogik wählbar, auch je Raum: Streifen, Komfortbereich oder Farbverlauf (jeweils mit farbigem Feld) oder keine Farben
 - Komfortbereich, Toleranzen und Schwellen für alle Räume einstellbar und je Raum überschreibbar
 - Verlauf im Pop-up mit Temperatur und Feuchte auf eigenen Achsen, Zeitraum 6 h, 24 h, 3 Tage oder 7 Tage; Tippen oder Ziehen im Diagramm zeigt die Werte an dieser Stelle
@@ -99,12 +99,12 @@ rooms:
 | Option | Standard | Beschreibung |
 |---|---|---|
 | `name` | – | Titel; leer = ohne Titel |
-| `design` | `felder` | Darstellung: `felder` (Kacheln, bei 1 oder 2 je Zeile flache Zeilen), `ringe` (ein Ring je Raum: außen Feuchte, innen Temperatur) oder `kompakt` (Name und Umrandung mit beiden Werten, Farbe in den Zahlen) |
+| `design` | `felder` | Darstellung: `felder` (Kacheln, bei 1 oder 2 je Zeile flache Zeilen), `ringe` (ein Ring je Raum: außen Temperatur, innen Feuchte) oder `kompakt` (Name und Umrandung mit beiden Werten, Farbe in den Zahlen) |
 | `columns` | `2` | Felder je Zeile (1 bis 8) |
 | `compact_mirror` | `true` | bei `kompakt`: in jeder zweiten Zeile stehen die Namen unter den Werten |
 | `floors_on` | `true` | nach Stockwerken gruppieren; `false` = alle Räume in einem Raster |
-| `show_range` | `true` | Spanne unter der Kopfzeile: Ø groß, je ein Balken für Temperatur und Feuchte mit Min, Ø und Max |
-| `range_rooms` | – | Räume für die Spanne (Temperatursensor bzw. Bereich); leer = alle Räume mit Farben |
+| `show_range` | `true` | Balken rechts in der Kopfzeile: je einer für Temperatur und Feuchte mit Min, Ø und Max |
+| `range_rooms` | – | Räume für Balken und Ø der Kopfzeile (Temperatursensor bzw. Bereich); leer = alle Räume mit Farben |
 | `range_split`, `range_rooms_h` | `false`, – | Feuchte mit eigener Raumauswahl |
 | `head_tap` | `all` | Antippen der Kopfzeile: `all` (nur Kopfzeile stehen lassen), `favs` (Favoritenbereich auf/zu) oder `none` |
 | `show_summary` | `true` | Zusammenfassung in der Kopfzeile |
