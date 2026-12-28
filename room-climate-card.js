@@ -10,9 +10,9 @@ const RC_COL = {
   cold: '#9AC1E4', cool: '#CCFFFF', ok: '#C6E0B4', warn: '#FFE8A2', hot: '#FF9999', off: '#EDEDED',
   accent: '#5B9BD5', hum: '#EF8D4B', ink: '#000000',
 };
-// Zonenfarben: Temperatur von Blau (kalt) über Grün nach Rot, Feuchte grau (trocken), hellblau (gut), orange und rot (zu feucht)
-const RC_TC = { cold: '#5B9BD5', cool: '#99CCCC', ok: '#C6E0B4', warm: '#FFE8A2', hot: '#FF9999' };
-const RC_HC = { dry: '#D9D9D9', dryish: '#D9DEF2', ok: '#9AC1E4', wet: '#FFCC99', wetter: '#FF9999' };
+// Zonenfarben: Temperatur von Blau (kalt) über Grün nach Rot, Feuchte grau (trocken), flieder (gut), orange und rot (zu feucht)
+const RC_TC = { cold: '#5B9BD5', cool: '#99CCCC', ok: '#C6E0B4', warm: '#FFE8A2', hot: '#FF5B5B' };
+const RC_HC = { dry: '#A6A6A6', dryish: '#D9D9D9', ok: '#CCCCFF', wet: '#FFCC99', wetter: '#FF9999' };
 const RC_T = 840; // Spuren je Zeile im fortlaufenden Raster
 const RC_DESIGNS = [['felder', 'Felder'], ['ringe', 'Ringe'], ['kompakt', 'Kompakt']];
 const rcDesign = (v, d = 'felder') => (RC_DESIGNS.some(([k]) => k === v) ? v : d);
@@ -31,7 +31,6 @@ const RC_DEFAULTS = {
   columns: 2,
   design: 'felder',
   fav_design: '',
-  compact_mirror: true,
   floors_on: true,
   show_range: true,
   range_rooms: [],
@@ -128,28 +127,32 @@ const rcTZones = (r, lo, hi) => [[lo, r.tmin - r.ttol, RC_TC.cold], [r.tmin - r.
 const rcHZones = (r, lo, hi) => [[lo, r.hmin - r.htol, RC_HC.dry], [r.hmin - r.htol, r.hmin, RC_HC.dryish], [r.hmin, r.hmax, RC_HC.ok], [r.hmax, r.hmax + r.htol, RC_HC.wet], [r.hmax + r.htol, hi, RC_HC.wetter]];
 const rcPt = (c, r, a) => [c + r * Math.cos(a * Math.PI / 180), c + r * Math.sin(a * Math.PI / 180)];
 const rcArc = (c, r, a0, a1) => { const [x0, y0] = rcPt(c, r, a0), [x1, y1] = rcPt(c, r, a1); return `M${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`; };
-// Ein Ring in Abschnitten: blasse Zonen als Skala, bis zum Wert kräftig, Punkt am Wert
-function rcSegRing(c, rad, w, zones, lo, hi, val, dash, grey) {
+// Ein Ring in Abschnitten: die ganze Skala blass in ihren Farben, ein Punkt zeigt den aktuellen Wert
+function rcSegRing(c, rad, w, zones, lo, hi, val, dash, grey, op) {
   const a0 = 120, span = 300, ang = (v) => a0 + span * Math.max(0, Math.min(1, (v - lo) / ((hi - lo) || 1)));
-  const da = dash ? ' stroke-dasharray="1.6 1.1"' : '';
   let s = '';
-  const has = Number.isFinite(val);
   zones.forEach(([z0, z1, col]) => {
     const b0 = Math.max(z0, lo), b1 = Math.min(z1, hi);
     if (b1 <= b0) return;
     const A0 = ang(b0) + 1.5, A1 = ang(b1) - 1.5;
-    if (A1 <= A0) return;
-    const cc = grey ? 'var(--secondary-text-color)' : col;
-    s += `<path d="${rcArc(c, rad, A0, A1)}" fill="none" stroke="${cc}" stroke-width="${w}" opacity=".5"${da}/>`;
-    const F1 = has ? Math.min(A1, ang(val)) : A0;
-    if (F1 > A0) s += `<path d="${rcArc(c, rad, A0, F1)}" fill="none" stroke="${cc}" stroke-width="${w}"${da}/>`;
+    if (A1 > A0) s += `<path d="${rcArc(c, rad, A0, A1)}" fill="none" stroke="${grey ? 'var(--secondary-text-color)' : col}" stroke-width="${w}" opacity="${grey ? 0.35 : op}"${dash ? ' stroke-dasharray="1.6 1.1"' : ''}/>`;
   });
-  if (has) {
+  if (Number.isFinite(val)) {
     const [mx, my] = rcPt(c, rad, ang(val));
-    const z = zones.find(([z0, z1]) => val >= z0 && val < z1) || zones[val < lo ? 0 : zones.length - 1];
-    s += `<circle cx="${mx.toFixed(2)}" cy="${my.toFixed(2)}" r="${w / 2 + 1}" fill="#fff" stroke="${grey ? '#808080' : z[2]}" stroke-width="1.3"/>`;
+    s += `<circle class="mk" cx="${mx.toFixed(2)}" cy="${my.toFixed(2)}" r="${w / 2 + 1.2}"/>`;
   }
   return s;
+}
+// Skalen eines Raums: Bereich und Zonen für Temperatur und Feuchte
+const rcScale = (s) => {
+  const tlo = s.tmin - s.ttol - 4, thi = s.tmax + s.ttol + 4, hlo = Math.max(0, s.hmin - s.htol - 15), hhi = Math.min(100, s.hmax + s.htol + 20);
+  return { t: [rcTZones(s, tlo, thi), tlo, thi], h: [rcHZones(s, hlo, hhi), hlo, hhi] };
+};
+// Waagerechte Mini-Skala: blasse Zonen, Punkt am Wert
+function rcMiniBar([zones, lo, hi], val, op, grey) {
+  const z = zones.map(([a, b, c]) => [Math.min(b, hi) - Math.max(a, lo), c]).filter(([w]) => w > 0);
+  const f = Math.max(0, Math.min(1, (val - lo) / ((hi - lo) || 1)));
+  return `<div class="mb"><i style="opacity:${grey ? 0.35 : op}">${z.map(([w, c]) => `<u style="flex:${w.toFixed(2)};background:${grey ? 'var(--secondary-text-color)' : c}"></u>`).join('')}</i>${Number.isFinite(val) ? `<em style="left:calc(3.5px + (100% - 7px) * ${f.toFixed(3)})"></em>` : ''}</div>`;
 }
 const rcMoldColor = (m, c) => (m >= c.mold.crit ? RC_COL.hot : m >= c.mold.warn ? RC_COL.warn : RC_COL.ok);
 
@@ -748,7 +751,7 @@ class RoomClimateCard extends HTMLElement {
   }
   _item(d, k, x, place, row, hl) {
     if (d === 'ringe') return this._ring(x, place, hl);
-    if (d === 'kompakt') return this._cell(x, place, this._c.compact_mirror !== false && row % 2 === 1, hl);
+    if (d === 'kompakt') return this._cell(x, place, hl);
     return k <= 2 ? this._flat(x, place, hl) : this._tile(x, place, hl);
   }
 
@@ -912,25 +915,24 @@ class RoomClimateCard extends HTMLElement {
   // Ring: außen breiter die Temperatur (in feinen Abschnitten), innen schmal die Feuchte, beide Werte in der Mitte
   _ring(x, place = '', hl = false) {
     const s = x.s, S = 64, C = S / 2, grey = s.mode === 'off';
-    const tlo = s.tmin - s.ttol - 4, thi = s.tmax + s.ttol + 4, hlo = Math.max(0, s.hmin - s.htol - 15), hi = Math.min(100, s.hmax + s.htol + 20);
+    const sc = rcScale(s);
     const T = this._v(x.t), H = this._v(x.h);
     let g = '';
     if (x.showH || x.showT) {
-      if (x.showH) g += rcSegRing(C, x.showT ? 22.5 : 28, 3, rcHZones(s, hlo, hi), hlo, hi, x.h, false, grey);
-      if (x.showT) g += rcSegRing(C, 28, 5.5, rcTZones(s, tlo, thi), tlo, thi, x.t, true, grey);
+      if (x.showH) g += rcSegRing(C, x.showT ? 22.5 : 28, 3, ...sc.h, x.h, false, grey, 0.5);
+      if (x.showT) g += rcSegRing(C, 28, 5.5, ...sc.t, x.t, true, grey, 0.7);
     }
     const tv = x.showT ? `<text x="${C}" y="${x.showH ? C + 1 : C + 4.5}" text-anchor="middle" class="rt">${T ? this._fmt(x.t) : '–'}<tspan class="ru" dx=".5" dy="-4.5">°C</tspan></text>` : '';
     const hv = x.showH ? `<text x="${C}" y="${x.showT ? C + 13 : C + 4.5}" text-anchor="middle" class="${x.showT ? 'rh' : 'rt'}">${H ? this._fmt(x.h, 0) : '–'} %</text>` : '';
     return `<div class="ro tap${this._cls(x, hl).replace(' col', '')}" data-act="room" data-r="${x.i}"${place ? ` style="${place}"` : ''} role="button" tabindex="0"><svg viewBox="0 0 ${S} ${S}" width="${S}" height="${S}" aria-hidden="true">${g}${tv}${hv}</svg><div class="rn"><span>${rcLabel(x.label)}</span>${this._bat(x)}</div></div>`;
   }
 
-  // Kompakt (wie die bisherige button-card): Name und Umrandung mit beiden Werten, Farbe direkt in den Zahlen; down: Name unter den Werten
-  _cell(x, place = '', down = false, hl = false) {
-    const s = x.s, on = s.mode !== 'off';
-    const col = (v, c, ok) => (on && this._v(v) && c !== ok ? ` class="c" style="--c:${c}"` : '');
-    const vals = [x.showT ? `<b${col(x.t, x.tc, RC_TC.ok)}>${this._v(x.t) ? this._fmt(x.t) : '–'} °C</b>` : '', x.showH ? `<b${col(x.h, x.hc, RC_HC.ok)}>${this._v(x.h) ? this._fmt(x.h, 0) : '–'} %</b>` : ''].join('');
-    const nm = `<div class="cn"><span>${rcLabel(x.label)}</span></div>`, pill = `<div class="pl">${vals}${this._bat(x)}</div>`;
-    return `<div class="cp tap${this._cls(x, hl).replace(' col', '')}${down ? ' dn' : ''}" data-act="room" data-r="${x.i}"${place ? ` style="${place}"` : ''} role="button" tabindex="0"><div class="ci">${down ? pill + nm : nm + pill}</div></div>`;
+  // Kompakt: Kachel mit Name, Temperatur, zwei Mini-Skalen (oben Temperatur, unten Feuchte) und Feuchte
+  _cell(x, place = '', hl = false) {
+    const sc = rcScale(x.s), off = x.s.mode === 'off';
+    return `<div class="cp tap${this._cls(x, hl).replace(' col', '')}" data-act="room" data-r="${x.i}"${place ? ` style="${place}"` : ''} role="button" tabindex="0"><div class="ci"><div class="cn"><span>${rcLabel(x.label)}</span></div>${
+      x.showT ? `<b>${this._v(x.t) ? this._fmt(x.t) : '–'}<small>°</small></b>` : ''}${x.showT ? rcMiniBar(sc.t, x.t, 0.75, off) : ''}${x.showH ? rcMiniBar(sc.h, x.h, 0.55, off) : ''}${
+      x.showH ? `<span class="ch">${this._v(x.h) ? this._fmt(x.h, 0) : '–'} %</span>` : ''}${this._bat(x)}</div></div>`;
   }
 
   // ---------- Bedienung ----------
@@ -1137,7 +1139,7 @@ const RC_CSS = `
   .flow { position:relative; display:grid; grid-template-columns:repeat(840,minmax(0,1fr)); column-gap:0; row-gap:10px; margin:4px calc(var(--g,12px) / -2) 4px; }
   .flow .t, .flow .fr, .flow .ro, .flow .cp { z-index:1; margin:0 calc(var(--g,12px) / 2); }
   .flow .lr { margin-top:22px; }
-  .flow.d-kompakt { row-gap:2px; } .flow.d-ringe { row-gap:8px; }
+  .flow.d-kompakt { row-gap:8px; } .flow.d-ringe { row-gap:8px; }
   .flow .up { margin-bottom:22px; }
   .flow .ff.up { margin-bottom:18px; }
   .ff { position:relative; margin:-4px calc(var(--g,12px) / 2 - 4px); }
@@ -1199,9 +1201,10 @@ const RC_CSS = `
   @container (max-width: 235px) { .bar small i { display:none; } }
   .bar .bl { left:0; } .bar .br { right:0; text-align:right; }
   /* Ringe */
-  .grid.g-ringe { gap:8px 6px; } .grid.g-kompakt { gap:0 4px; }
+  .grid.g-ringe { gap:8px 6px; } .grid.g-kompakt { gap:6px 4px; }
   .ro { display:flex; flex-direction:column; align-items:center; min-width:0; border-radius:12px; }
   .ro svg { display:block; flex:none; }
+  .ro .mk { fill:var(--primary-text-color); } .dark .ro .mk { fill:#fff; }
   .rt { font-size:12.5px; font-weight:600; fill:var(--primary-text-color); font-variant-numeric:tabular-nums; }
   .rt .ru { font-size:7px; font-weight:400; fill:var(--secondary-text-color); }
   .rh { font-size:9.5px; fill:var(--secondary-text-color); font-variant-numeric:tabular-nums; }
@@ -1211,18 +1214,19 @@ const RC_CSS = `
   .ro.hl .rn { color:color-mix(in srgb,var(--hl) 55%,#000); } .dark .ro.hl .rn { color:color-mix(in srgb,var(--hl) var(--hlc,75%),var(--primary-text-color)); }
   .ro.hl svg { border-radius:50%; background:radial-gradient(circle,color-mix(in srgb,var(--hl) var(--hla,22%),transparent) 0 48%,transparent 70%); }
   /* Kompakt */
-  .cp { container-type:inline-size; min-width:0; }
-  .ci { display:flex; flex-direction:column; align-items:center; }
-  .cn { display:flex; align-items:flex-end; justify-content:center; width:100%; height:28px; font-size:12px; line-height:14px; text-align:center; }
-  .cp.dn .cn { align-items:flex-start; }
+  .cp { container-type:inline-size; min-width:0; border-radius:10px; background:var(--soft); }
+  .ci { position:relative; display:flex; flex-direction:column; align-items:center; padding:5px 4px 6px; font-variant-numeric:tabular-nums; }
+  .cn { display:flex; align-items:center; justify-content:center; width:calc(100% + 6px); height:22px; font-size:9.6px; line-height:10.5px; letter-spacing:-.1px; text-align:center; color:color-mix(in srgb,var(--primary-text-color) 80%,transparent); }
   .cn span { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
-  .pl { position:relative; box-sizing:border-box; width:100%; max-width:74px; margin:4px 0; padding:3px 0; border-radius:14px; box-shadow:inset 0 0 0 1px var(--divider-color); text-align:center; font-size:13px; line-height:16px; font-variant-numeric:tabular-nums; white-space:nowrap; }
-  .pl b { display:block; font-weight:400; }
-  .pl b.c { color:color-mix(in srgb,var(--c) 55%,#000); font-weight:500; } .dark .pl b.c { color:var(--c); }
-  .pl .bat { position:absolute; right:-3px; top:-5px; } .pl .bat ha-icon { --mdc-icon-size:12px !important; }
-  .cp.hl .pl { box-shadow:inset 0 0 0 1px var(--divider-color), inset 0 0 0 1.5px color-mix(in srgb,var(--hl) var(--hlc,75%),transparent); background:linear-gradient(165deg,color-mix(in srgb,var(--hl) var(--hla,22%),transparent),color-mix(in srgb,var(--hl) var(--hlb,5%),transparent)); }
-  @container (max-width: 62px) { .cn { font-size:10px; line-height:11.5px; height:23px; } .pl { font-size:10.5px; line-height:13px; padding:2px 0; margin:3px 0; border-radius:11px; } }
-  @container (max-width: 46px) { .cn { font-size:9.5px; line-height:11px; height:22px; } .pl { font-size:9.5px; line-height:12px; letter-spacing:-.2px; } }
+  .ci b { font-size:13px; font-weight:600; line-height:16px; } .ci small { font-size:.65em; font-weight:400; opacity:.75; margin-left:1px; }
+  .ch { font-size:10.5px; line-height:13px; color:var(--secondary-text-color); }
+  .mb { position:relative; align-self:stretch; height:4px; margin:3px 1px; }
+  .mb i { position:absolute; inset:0; display:flex; gap:1px; border-radius:2px; overflow:hidden; } .mb u { min-width:0; }
+  .mb em { position:absolute; top:-1.5px; width:7px; height:7px; margin-left:-3.5px; border-radius:50%; background:var(--primary-text-color); } .dark .mb em { background:#fff; }
+  .ci .bat { position:absolute; right:1px; top:1px; } .ci .bat ha-icon { --mdc-icon-size:12px !important; }
+  .cp.hl { box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--hl) var(--hlc,75%),transparent); }
+  @container (max-width: 44px) { .ci { padding-left:3px; padding-right:3px; } .cn { font-size:8.6px; letter-spacing:-.25px; } .ci b { font-size:12.5px; line-height:15px; } .ch { font-size:10px; } }
+  @container (min-width: 72px) { .ci { padding:7px 8px 8px; } .cn { font-size:12px; line-height:13px; height:27px; letter-spacing:0; } .ci b { font-size:17px; line-height:21px; } .ch { font-size:12.5px; line-height:16px; } .mb { height:5px; margin:3px 0; } .mb em { width:8px; height:8px; } }
   .all { margin-top:8px; }
   /* schmale Kacheln (viele je Zeile): kleiner, bei sehr schmalen Werte untereinander */
   @container (max-width: 165px) { .vs { flex-direction:column; gap:1px; } }
@@ -1386,11 +1390,11 @@ class RoomClimateCardEditor extends HTMLElement {
     const str = Math.max(0, Math.min(100, rcNum(c.highlight_strength, 50)));
 
     const karte = `<em>Titel</em>${this._text('data-cfg-text="name"', this._config.name, 'ohne Titel')}
-      <em>Darstellung ${this._info('design')}</em>${this._help('design', '<b>Felder:</b> Kacheln mit Temperatur und Feuchte untereinander, bei 1 oder 2 je Zeile flache Zeilen.<br><b>Ringe:</b> ein Ring je Raum, außen breiter die Temperatur, innen schmal die Feuchte, beide Werte in der Mitte.<br><b>Kompakt:</b> Name und Umrandung mit beiden Werten, Farbe direkt in den Zahlen, bis zu 8 je Zeile.<br>Die Favoriten können eine eigene Darstellung haben (unter Favoriten).')}
+      <em>Darstellung ${this._info('design')}</em>${this._help('design', '<b>Felder:</b> Kacheln mit Temperatur und Feuchte untereinander, bei 1 oder 2 je Zeile flache Zeilen.<br><b>Ringe:</b> ein Ring je Raum, außen breiter die Temperatur, innen schmal die Feuchte, beide Werte in der Mitte.<br><b>Kompakt:</b> Name, Temperatur und Feuchte, dazwischen zwei Mini-Skalen mit Punkt am aktuellen Wert, bis zu 8 je Zeile.<br>Die Favoriten können eine eigene Darstellung haben (unter Favoriten).')}
       ${this._chips('data-cfg="design"', des, RC_DESIGNS)}
       <em>Felder je Zeile</em>${this._chips('data-cfg="columns" data-n', want, [1, 2, 3, 4, 5, 6, 7, 8].map((n) => [n, String(n)]), true)}
       <p>Auf schmalen Bildschirmen werden es nur dann weniger, wenn die Felder sonst nicht lesbar wären.</p>
-      ${des === 'kompakt' ? this._switch('data-cfg-bool="compact_mirror"', c.compact_mirror !== false, 'Namen in jeder zweiten Zeile unter den Werten') : ''}
+      
       <em>Kopfzeile antippen ${this._info('head')}</em>${this._help('head', '<b>Alles darunter:</b> ein Tipp lässt nur die Kopfzeile stehen, der nächste holt die vorige Ansicht zurück.<br><b>Favoriten:</b> ein Tipp klappt nur den Favoritenbereich auf und zu.<br><b>Nichts:</b> die Kopfzeile reagiert nicht.<br>Die Leiste Alle Räume (nur mit Favoriten) klappt die Stockwerke. Jedes Gerät merkt sich seine Ansicht.')}
       ${this._chips('data-cfg="head_tap"', c.head_tap, RC_HEAD)}
       ${this._switch('data-cfg-bool="show_summary"', c.show_summary, 'Zusammenfassung in der Kopfzeile')}
