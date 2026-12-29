@@ -3,7 +3,7 @@
  * Temperatur und Feuchte je Raum als Ringe oder kompakt, mit Komfortbereich, Favoriten und Verlauf.
  * Erstellt mit Claude (Anthropic). MIT-Lizenz.
  */
-const RC_VERSION = '2.1.1';
+const RC_VERSION = '2.1.2';
 
 // Drei Farben je Wert: Temperatur blau (zu kalt), grün (gut), rot (zu warm); Feuchte grau (zu trocken), petrol (gut), hellrot (zu feucht)
 const RC_COL = { off: '#EDEDED', accent: '#5B9BD5', temp: '#EF8D4B', hum: '#99CCCC' };
@@ -99,11 +99,13 @@ function rcSegRing(c, rad, w, zones, lo, hi, val, dash, grey, op) {
   return s;
 }
 // Skalen eines Raums: Zonen [von, bis, Farbe] und Bereich für Temperatur und Feuchte
+const rcPale = (o) => Object.fromEntries(Object.entries(o).map(([k, h]) => [k, `#${[1, 3, 5].map((q) => Math.round(parseInt(h.slice(q, q + 2), 16) * 0.6 + 170 * 0.4).toString(16).padStart(2, '0')).join('')}`]));
+const RC_TCP = rcPale(RC_TC), RC_HCP = rcPale(RC_HC); // Skalen in blassen Tönen
 const rcScale = (s) => {
   const tlo = s.tmin - 5.5, thi = s.tmax + 5.5, hlo = Math.max(0, s.hmin - 20), hhi = Math.min(100, s.hmax + 25);
   return {
-    t: [[[tlo, s.tmin, RC_TC.low], [s.tmin, s.tmax, RC_TC.ok], [s.tmax, thi, RC_TC.high]], tlo, thi],
-    h: [[[hlo, s.hmin, RC_HC.low], [s.hmin, s.hmax, RC_HC.ok], [s.hmax, hhi, RC_HC.high]], hlo, hhi],
+    t: [[[tlo, s.tmin, RC_TCP.low], [s.tmin, s.tmax, RC_TCP.ok], [s.tmax, thi, RC_TCP.high]], tlo, thi],
+    h: [[[hlo, s.hmin, RC_HCP.low], [s.hmin, s.hmax, RC_HCP.ok], [s.hmax, hhi, RC_HCP.high]], hlo, hhi],
   };
 };
 // Waagerechte Mini-Skala: blasse Zonen, Punkt am Wert
@@ -551,7 +553,7 @@ class RoomClimateCard extends HTMLElement {
     return [lt, on && c.range_split && c.range_rooms_h.length ? pick(c.range_rooms_h) : lt];
   }
 
-  // Balken rechts in der Kopfzeile: je Wert Komfortbereich und Punkte für Min, Ø und Max; Ø als Zahl nur, wenn er nicht schon links steht
+  // Balken rechts in der Kopfzeile: je Wert Komfortbereich und Striche für Min, Ø und Max; Ø als Zahl nur, wenn er nicht schon links steht
   _rangeHtml(lt, lh) {
     const c = this._c;
     if (!c.show_range || !lt.length) return '';
@@ -759,8 +761,8 @@ class RoomClimateCard extends HTMLElement {
     const T = this._v(x.t), H = this._v(x.h);
     let g = '';
     if (x.showH || x.showT) {
-      if (x.showH) g += rcSegRing(C, x.showT ? 22.5 : 28, 3, ...sc.h, x.h, false, grey, 0.45);
-      if (x.showT) g += rcSegRing(C, 28, 5.5, ...sc.t, x.t, true, grey, 0.7);
+      if (x.showH) g += rcSegRing(C, x.showT ? 22.5 : 28, 3, ...sc.h, x.h, false, grey, 0.5);
+      if (x.showT) g += rcSegRing(C, 28, 5.5, ...sc.t, x.t, true, grey, 0.65);
     }
     const tv = x.showT ? `<text x="${C}" y="${x.showH ? C + 1 : C + 4.5}" text-anchor="middle" class="rt">${T ? this._fmt(x.t) : '–'}<tspan class="ru" dx=".5" dy="-4.5">°C</tspan></text>` : '';
     const hv = x.showH ? `<text x="${C}" y="${x.showT ? C + 13 : C + 4.5}" text-anchor="middle" class="${x.showT ? 'rh' : 'rt'}">${H ? this._fmt(x.h, 0) : '–'} %</text>` : '';
@@ -772,7 +774,7 @@ class RoomClimateCard extends HTMLElement {
     const sc = rcScale(x.s), off = x.s.mode === 'off', T = this._v(x.t), H = this._v(x.h);
     const name = `<div class="cn"><span>${rcLabel(x.label)}</span></div>`;
     const vals = `<div class="cv${x.showT && x.showH && T && H && (this._fmt(x.t) + this._fmt(x.h, 0)).length > 6 ? ' eng' : ''}">${x.showT ? `<b>${T ? this._fmt(x.t) : '–'}<small>°</small></b>` : ''}${x.showH ? `<span class="ch">${H ? this._fmt(x.h, 0) : '–'}<small>%</small></span>` : ''}</div>`;
-    const bars = `<div class="cb2">${x.showT ? rcMiniBar(sc.t, x.t, 0.75, off) : ''}${x.showH ? rcMiniBar(sc.h, x.h, 0.5, off) : ''}</div>`;
+    const bars = `<div class="cb2">${x.showT ? rcMiniBar(sc.t, x.t, 0.65, off) : ''}${x.showH ? rcMiniBar(sc.h, x.h, 0.55, off) : ''}</div>`;
     return `<div class="cp tap${this._cls(x)}${hl ? ' hl' : ''}" data-act="room" data-r="${x.i}"${place ? ` style="${place}"` : ''} role="button" tabindex="0"><div class="ci${down ? ' dn' : ''}">${down ? bars + vals + name : name + vals + bars}${this._bat(x)}</div></div>`;
   }
 
@@ -1106,9 +1108,9 @@ const RC_CSS = `
   .bw { display:flex; align-items:center; gap:8px; height:7px; } .bw .bar { flex:1; min-width:0; }
   .bo { flex:none; min-width:52px; font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .bar { position:relative; height:7px; border-radius:4px; background:color-mix(in srgb,var(--secondary-text-color) 18%,transparent); }
-  .bar .z { position:absolute; top:0; bottom:0; border-radius:4px; opacity:.45; }
-  .bar .m { position:absolute; top:0; width:7px; height:7px; margin-left:-3.5px; border-radius:50%; background:color-mix(in srgb,var(--primary-text-color) 60%,var(--card-background-color, #fff)); }
-  .bar .m.av { top:-1.5px; width:10px; height:10px; margin-left:-5px; background:var(--primary-text-color); }
+  .bar .z { position:absolute; top:0; bottom:0; border-radius:4px; opacity:.35; }
+  .bar .m { position:absolute; top:-4px; width:4px; height:15px; margin-left:-2px; border-radius:2px; background:color-mix(in srgb,var(--primary-text-color) 55%,var(--card-background-color, #fff)); box-shadow:0 0 0 2px var(--card-background-color, #fff); }
+  .bar .m.av { background:var(--primary-text-color); }
   .bar small { position:absolute; top:11px; font-size:10px; color:var(--secondary-text-color); max-width:50%; font-variant-numeric:tabular-nums; }
   .bar small i { font-style:normal; }
   @container (max-width: 235px) { .bar small i { display:none; } }
@@ -1297,7 +1299,7 @@ class RoomClimateCardEditor extends HTMLElement {
       ${this._switch('data-cfg-bool="show_summary"', c.show_summary, 'Zusammenfassung in der Kopfzeile')}
       ${c.show_summary ? `<div class="sub">${RC_SUMMARY.map(([k, t]) => this._switch(`data-sum="${k}"`, this._sumItems().includes(k), t) + (k === 'rooms' && this._sumItems().includes('rooms') ? this._sumRooms() : '')).join('')}</div><p>Die Zusammenfassung bleibt einzeilig; was nicht passt, wird mit … gekürzt.</p>` : ''}
       ${this._switch('data-cfg-bool="show_range"', c.show_range, 'Balken in der Kopfzeile (Min, Ø und Max)')}
-      ${c.show_range ? `<div class="sub"><em>Räume für Balken und Ø ${this._info('range')}</em>${this._help('range', 'Ohne Auswahl fließen alle Räume mit Farben ein (z. B. ohne Außen). Der Ø in der Zusammenfassung gilt für dieselben Räume. Die Punkte im Balken zeigen Min, Ø und Max, der getönte Bereich den Komfortbereich.')}
+      ${c.show_range ? `<div class="sub"><em>Räume für Balken und Ø ${this._info('range')}</em>${this._help('range', 'Ohne Auswahl fließen alle Räume mit Farben ein (z. B. ohne Außen). Der Ø in der Zusammenfassung gilt für dieselben Räume. Die Striche im Balken zeigen Min, Ø und Max, der getönte Bereich den Komfortbereich.')}
         ${this._rangeRooms('range_rooms')}
         ${this._switch('data-cfg-bool="range_split"', c.range_split, 'Feuchte mit eigener Raumauswahl')}
         ${c.range_split ? this._rangeRooms('range_rooms_h') : ''}</div>` : ''}
