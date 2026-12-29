@@ -77,6 +77,7 @@ rooms:
 |---|---|---|
 | `name` | – | Titel; leer = ohne Titel |
 | `design` | `ringe` | Darstellung: `ringe` (außen Temperatur, innen Feuchte) oder `kompakt` (Kachel mit zwei Mini-Skalen) |
+| `compact_bars` | `true` | nur bei `kompakt`: Mini-Skalen anzeigen; `false` = nur Zahlen, orange außerhalb des Komfortbereichs |
 | `columns` | `4` | Räume je Zeile (1 bis 8) |
 | `floors_on` | `true` | nach Stockwerken gruppieren; `false` = alle Räume in einem Raster |
 | `show_range` | `true` | Balken rechts in der Kopfzeile: je einer für Temperatur und Feuchte mit Min, Ø und Max |

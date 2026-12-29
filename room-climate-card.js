@@ -3,7 +3,7 @@
  * Temperatur und Feuchte je Raum als Ringe oder kompakt, mit Komfortbereich, Favoriten und Verlauf.
  * Erstellt mit Claude (Anthropic). MIT-Lizenz.
  */
-const RC_VERSION = '2.1.3';
+const RC_VERSION = '2.2.0';
 
 // Drei Farben je Wert: Temperatur blau (zu kalt), grün (gut), rot (zu warm); Feuchte grau (zu trocken), petrol (gut), hellrot (zu feucht)
 const RC_COL = { off: '#EDEDED', accent: '#5B9BD5', temp: '#EF8D4B', hum: '#99CCCC' };
@@ -22,6 +22,7 @@ const RC_DEFAULTS = {
   name: '',
   columns: 4,
   design: 'ringe',
+  compact_bars: true,
   fav_design: '',
   floors_on: true,
   show_range: true,
@@ -113,7 +114,7 @@ const rcScale = (s) => {
 function rcMiniBar([zones, lo, hi], val, op, grey) {
   const z = zones.map(([a, b, c]) => [Math.min(b, hi) - Math.max(a, lo), c]).filter(([w]) => w > 0);
   const f = Math.max(0, Math.min(1, (val - lo) / ((hi - lo) || 1)));
-  return `<div class="mb"><i style="opacity:${grey ? 0.35 : op}">${z.map(([w, c]) => `<u style="flex:${w.toFixed(2)};background:${grey ? 'var(--secondary-text-color)' : c}"></u>`).join('')}</i>${Number.isFinite(val) ? `<em style="left:calc(3.5px + (100% - 7px) * ${f.toFixed(3)})"></em>` : ''}</div>`;
+  return `<div class="mb"><i style="opacity:${grey ? 0.35 : op}">${z.map(([w, c]) => `<u style="flex:${w.toFixed(2)};background:${grey ? 'var(--secondary-text-color)' : c}"></u>`).join('')}</i>${Number.isFinite(val) ? `<em style="left:calc(2px + (100% - 4px) * ${f.toFixed(3)})"></em>` : ''}</div>`;
 }
 
 
@@ -774,8 +775,10 @@ class RoomClimateCard extends HTMLElement {
   _cell(x, place = '', hl = false, down = false) {
     const sc = rcScale(x.s), off = x.s.mode === 'off', T = this._v(x.t), H = this._v(x.h);
     const name = `<div class="cn"><span>${rcLabel(x.label)}</span></div>`;
-    const vals = `<div class="cv${x.showT && x.showH && T && H && (this._fmt(x.t) + this._fmt(x.h, 0)).length > 6 ? ' eng' : ''}">${x.showT ? `<b>${T ? this._fmt(x.t) : '–'}<small>°</small></b>` : ''}${x.showH ? `<span class="ch">${H ? this._fmt(x.h, 0) : '–'}<small>%</small></span>` : ''}</div>`;
-    const bars = `<div class="cb2">${x.showT ? rcMiniBar(sc.t, x.t, 1, off) : ''}${x.showH ? rcMiniBar(sc.h, x.h, 1, off) : ''}</div>`;
+    // ohne Balken: Zahl orange, wenn sie außerhalb des Komfortbereichs liegt
+    const warn = (v, lo, hi) => (this._c.compact_bars === false && !off && this._v(v) && (v < lo || v > hi) ? ' class="wn"' : '');
+    const vals = `<div class="cv${x.showT && x.showH && T && H && (this._fmt(x.t) + this._fmt(x.h, 0)).length > 6 ? ' eng' : ''}">${x.showT ? `<b${warn(x.t, x.s.tmin, x.s.tmax)}>${T ? this._fmt(x.t) : '–'}<small>°</small></b>` : ''}${x.showH ? `<span${warn(x.h, x.s.hmin, x.s.hmax).replace('"wn', '"ch wn') || ' class="ch"'}>${H ? this._fmt(x.h, 0) : '–'}<small>%</small></span>` : ''}</div>`;
+    const bars = this._c.compact_bars === false ? '' : `<div class="cb2">${x.showT ? rcMiniBar(sc.t, x.t, 1, off) : ''}${x.showH ? rcMiniBar(sc.h, x.h, 1, off) : ''}</div>`;
     return `<div class="cp tap${this._cls(x)}${hl ? ' hl' : ''}" data-act="room" data-r="${x.i}"${place ? ` style="${place}"` : ''} role="button" tabindex="0"><div class="ci${down ? ' dn' : ''}">${down ? bars + vals + name : name + vals + bars}${this._bat(x)}</div></div>`;
   }
 
@@ -1054,7 +1057,7 @@ class RoomClimateDialog extends HTMLElement {
 const RC_CSS = `
   :host { display:block; }
   ha-card { padding:12px 14px; }
-  .rc { display:flex; flex-direction:column; color:var(--primary-text-color); font-size:12px; --acc:#5B9BD5; --t:#8497B0; --tl:#A3BCD3; --to:#CDD7C6; --zh:#E3A3A3; --hl:#CDCDCD; --ho:#C4D6D6; --zh2:#E3BFBF; --soft:var(--secondary-background-color, #EDEDED); }
+  .rc { display:flex; flex-direction:column; color:var(--primary-text-color); font-size:12px; --acc:#5B9BD5; --t:#8497B0; --tl:#7FAEDB; --to:#AFCF9C; --zh:#EB8E8E; --hl:#B4B4B4; --ho:#86BDBD; --zh2:#EB8E8E; --soft:var(--secondary-background-color, #EDEDED); }
   .rc.dark { --tl:#6C9FCF; --to:#A3C391; --zh:#DB7F7F; --hl:#969696; --ho:#78ADAD; --zh2:#DB7F7F; }
   .tap { cursor:pointer; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; }
   .ell { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
@@ -1121,7 +1124,7 @@ const RC_CSS = `
   .grid.g-ringe { gap:8px 6px; } .grid.g-kompakt { gap:4px; }
   .ro { display:flex; flex-direction:column; align-items:center; min-width:0; border-radius:12px; }
   .ro svg { display:block; flex:none; }
-  .ro .mk { fill:var(--primary-text-color); } .dark .ro .mk { fill:#fff; stroke:var(--card-background-color, #1c1c1c); stroke-width:3; paint-order:stroke; }
+  .ro .mk { fill:var(--primary-text-color); stroke:var(--card-background-color, #fff); stroke-width:3; paint-order:stroke; } .dark .ro .mk { fill:#fff; }
   .rt { font-size:12.5px; font-weight:600; fill:var(--primary-text-color); font-variant-numeric:tabular-nums; }
   .rt .ru { font-size:7px; font-weight:400; fill:var(--secondary-text-color); }
   .rh { font-size:9.5px; fill:var(--secondary-text-color); font-variant-numeric:tabular-nums; }
@@ -1139,12 +1142,13 @@ const RC_CSS = `
   .ch { font-size:11px; color:color-mix(in srgb,var(--primary-text-color) 75%,transparent); }
   .mb { position:relative; align-self:stretch; height:4px; margin:2.5px 1px; }
   .mb i { position:absolute; inset:0; display:flex; gap:1px; border-radius:2px; overflow:hidden; } .mb u { min-width:0; }
-  .mb em { position:absolute; top:-1.5px; width:7px; height:7px; margin-left:-3.5px; border-radius:50%; background:var(--primary-text-color); } .dark .mb em { background:#fff; box-shadow:0 0 0 1.5px var(--soft); }
+  .mb em { position:absolute; top:0; width:4px; height:4px; margin-left:-2px; border-radius:50%; background:var(--primary-text-color); box-shadow:0 0 0 1px var(--soft); } .dark .mb em { background:#fff; }
   .ci .bat { position:absolute; right:1px; top:1px; } .ci .bat ha-icon { --mdc-icon-size:12px !important; }
+  .ci .wn { color:#C8641F; } .dark .ci .wn { color:#EF8D4B; }
   .cp.hl { box-shadow:inset 0 0 0 1.5px color-mix(in srgb,#FFE8A2 75%,var(--secondary-text-color)); }
   .cv.eng { gap:2px; } .cv.eng b, .cv.eng .ch { font-size:10.5px; }
   @container (max-width: 50px) { .ci { padding-left:3px; padding-right:3px; } .cn { font-size:8.6px; letter-spacing:-.25px; } .cv { gap:3px; letter-spacing:-.2px; height:14px; line-height:14px; } .ci b { font-size:10.8px; } .ch { font-size:10px; } .ci b small { display:none; } .ci small { font-size:.6em; } .cv.eng { gap:2px; letter-spacing:-.5px; } .cv.eng b, .cv.eng .ch { font-size:9.4px; } .cv.eng small { display:none; } }
-  @container (min-width: 72px) { .ci { padding:5px 8px 7px; } .cn { font-size:12px; line-height:13px; height:27px; letter-spacing:0; } .cv { gap:7px; height:20px; line-height:20px; } .ci b { font-size:16px; } .ch { font-size:14px; } .cv.eng { gap:3px; } .cv.eng b, .cv.eng .ch { font-size:12.5px; } .mb { height:5px; margin:3px 0; } .mb em { width:8px; height:8px; } }
+  @container (min-width: 72px) { .ci { padding:5px 8px 7px; } .cn { font-size:12px; line-height:13px; height:27px; letter-spacing:0; } .cv { gap:7px; height:20px; line-height:20px; } .ci b { font-size:16px; } .ch { font-size:14px; } .cv.eng { gap:3px; } .cv.eng b, .cv.eng .ch { font-size:12.5px; } .mb { height:5px; margin:3px 0; } .mb em { width:5px; height:5px; margin-left:-2.5px; } }
   .all { margin-top:8px; }
 `;
 
@@ -1293,6 +1297,7 @@ class RoomClimateCardEditor extends HTMLElement {
     const karte = `<em>Titel</em>${this._text('data-cfg-text="name"', this._config.name, 'ohne Titel')}
       <em>Darstellung ${this._info('design')}</em>${this._help('design', '<b>Ringe:</b> ein Ring je Raum, außen breiter die Temperatur, innen schmal die Feuchte, beide Werte in der Mitte.<br><b>Kompakt:</b> Name, Temperatur und Feuchte nebeneinander, darunter zwei Mini-Skalen mit Punkt am aktuellen Wert, bis zu 8 je Zeile.<br>Die Favoriten können eine eigene Darstellung haben (unter Favoriten).')}
       ${this._chips('data-cfg="design"', des, RC_DESIGNS)}
+      ${des === 'kompakt' || rcDesign(c.fav_design, '') === 'kompakt' ? this._switch('data-cfg-bool="compact_bars"', c.compact_bars, 'Kompakt: Balken unter den Werten') : ''}
       <em>Räume je Zeile</em>${this._chips('data-cfg="columns" data-n', want, n8, true)}
       <p>Auf schmalen Bildschirmen werden es nur dann weniger, wenn die Felder sonst nicht lesbar wären.</p>
       
