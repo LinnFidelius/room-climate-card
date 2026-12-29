@@ -3,7 +3,7 @@
  * Temperatur und Feuchte je Raum als Ringe oder kompakt, mit Komfortbereich, Favoriten und Verlauf.
  * Erstellt mit Claude (Anthropic). MIT-Lizenz.
  */
-const RC_VERSION = '2.1.2';
+const RC_VERSION = '2.1.3';
 
 // Drei Farben je Wert: Temperatur blau (zu kalt), grün (gut), rot (zu warm); Feuchte grau (zu trocken), petrol (gut), hellrot (zu feucht)
 const RC_COL = { off: '#EDEDED', accent: '#5B9BD5', temp: '#EF8D4B', hum: '#99CCCC' };
@@ -99,8 +99,9 @@ function rcSegRing(c, rad, w, zones, lo, hi, val, dash, grey, op) {
   return s;
 }
 // Skalen eines Raums: Zonen [von, bis, Farbe] und Bereich für Temperatur und Feuchte
-const rcPale = (o) => Object.fromEntries(Object.entries(o).map(([k, h]) => [k, `#${[1, 3, 5].map((q) => Math.round(parseInt(h.slice(q, q + 2), 16) * 0.6 + 170 * 0.4).toString(16).padStart(2, '0')).join('')}`]));
-const RC_TCP = rcPale(RC_TC), RC_HCP = rcPale(RC_HC); // Skalen in blassen Tönen
+// Skalen in ruhigen Tönen, hell und dunkel getrennt abgestimmt (Farbwerte im CSS unter .rc)
+const RC_TCP = { low: 'var(--tl)', ok: 'var(--to)', high: 'var(--zh)' };
+const RC_HCP = { low: 'var(--hl)', ok: 'var(--ho)', high: 'var(--zh2)' };
 const rcScale = (s) => {
   const tlo = s.tmin - 5.5, thi = s.tmax + 5.5, hlo = Math.max(0, s.hmin - 20), hhi = Math.min(100, s.hmax + 25);
   return {
@@ -566,7 +567,7 @@ class RoomClimateCard extends HTMLElement {
       const who = (v) => rcPlain(l.find((x) => x[key] === v).s.short || l.find((x) => x[key] === v).name);
       const mk = (v, t) => `<span class="m" style="left:${P(v)}%" title="${t}"></span>`;
       const own = c.show_summary && c.summary.includes(key === 't' ? 'temp' : 'hum') ? '' : `<b class="bo">Ø ${this._fmt(av, d)} ${unit}</b>`;
-      return `<div class="bw">${own}<div class="bar"><span class="z" style="left:${P(cmin)}%;width:${(P(cmax) - P(cmin)).toFixed(1)}%;background:${col((cmin + cmax) / 2, l[0].s)}"></span>${mk(mn, 'Min')}<span class="m av" style="left:${P(av)}%" title="Ø"></span>${mk(mx, 'Max')}
+      return `<div class="bw">${own}<div class="bar"><span class="z" style="left:${P(cmin)}%;width:${(P(cmax) - P(cmin)).toFixed(1)}%;background:${l[0].s.mode === 'off' ? RC_COL.off : key === 't' ? RC_TCP.ok : RC_HCP.ok}"></span>${mk(mn, 'Min')}<span class="m av" style="left:${P(av)}%" title="Ø"></span>${mk(mx, 'Max')}
         <small class="bl ell">${this._fmt(mn, d)} ${unit}<i> · ${rcEsc(who(mn))}</i></small><small class="br ell">${this._fmt(mx, d)} ${unit}<i> · ${rcEsc(who(mx))}</i></small></div></div>`;
     };
     const k = c.comfort;
@@ -761,8 +762,8 @@ class RoomClimateCard extends HTMLElement {
     const T = this._v(x.t), H = this._v(x.h);
     let g = '';
     if (x.showH || x.showT) {
-      if (x.showH) g += rcSegRing(C, x.showT ? 22.5 : 28, 3, ...sc.h, x.h, false, grey, 0.5);
-      if (x.showT) g += rcSegRing(C, 28, 5.5, ...sc.t, x.t, true, grey, 0.65);
+      if (x.showH) g += rcSegRing(C, x.showT ? 22.5 : 28, 3, ...sc.h, x.h, false, grey, 1);
+      if (x.showT) g += rcSegRing(C, 28, 5.5, ...sc.t, x.t, true, grey, 1);
     }
     const tv = x.showT ? `<text x="${C}" y="${x.showH ? C + 1 : C + 4.5}" text-anchor="middle" class="rt">${T ? this._fmt(x.t) : '–'}<tspan class="ru" dx=".5" dy="-4.5">°C</tspan></text>` : '';
     const hv = x.showH ? `<text x="${C}" y="${x.showT ? C + 13 : C + 4.5}" text-anchor="middle" class="${x.showT ? 'rh' : 'rt'}">${H ? this._fmt(x.h, 0) : '–'} %</text>` : '';
@@ -774,7 +775,7 @@ class RoomClimateCard extends HTMLElement {
     const sc = rcScale(x.s), off = x.s.mode === 'off', T = this._v(x.t), H = this._v(x.h);
     const name = `<div class="cn"><span>${rcLabel(x.label)}</span></div>`;
     const vals = `<div class="cv${x.showT && x.showH && T && H && (this._fmt(x.t) + this._fmt(x.h, 0)).length > 6 ? ' eng' : ''}">${x.showT ? `<b>${T ? this._fmt(x.t) : '–'}<small>°</small></b>` : ''}${x.showH ? `<span class="ch">${H ? this._fmt(x.h, 0) : '–'}<small>%</small></span>` : ''}</div>`;
-    const bars = `<div class="cb2">${x.showT ? rcMiniBar(sc.t, x.t, 0.65, off) : ''}${x.showH ? rcMiniBar(sc.h, x.h, 0.55, off) : ''}</div>`;
+    const bars = `<div class="cb2">${x.showT ? rcMiniBar(sc.t, x.t, 1, off) : ''}${x.showH ? rcMiniBar(sc.h, x.h, 1, off) : ''}</div>`;
     return `<div class="cp tap${this._cls(x)}${hl ? ' hl' : ''}" data-act="room" data-r="${x.i}"${place ? ` style="${place}"` : ''} role="button" tabindex="0"><div class="ci${down ? ' dn' : ''}">${down ? bars + vals + name : name + vals + bars}${this._bat(x)}</div></div>`;
   }
 
@@ -1053,7 +1054,8 @@ class RoomClimateDialog extends HTMLElement {
 const RC_CSS = `
   :host { display:block; }
   ha-card { padding:12px 14px; }
-  .rc { display:flex; flex-direction:column; color:var(--primary-text-color); font-size:12px; --acc:#5B9BD5; --t:#8497B0; --soft:var(--secondary-background-color, #EDEDED); }
+  .rc { display:flex; flex-direction:column; color:var(--primary-text-color); font-size:12px; --acc:#5B9BD5; --t:#8497B0; --tl:#A3BCD3; --to:#CDD7C6; --zh:#E3A3A3; --hl:#CDCDCD; --ho:#C4D6D6; --zh2:#E3BFBF; --soft:var(--secondary-background-color, #EDEDED); }
+  .rc.dark { --tl:#6C9FCF; --to:#A3C391; --zh:#DB7F7F; --hl:#969696; --ho:#78ADAD; --zh2:#DB7F7F; }
   .tap { cursor:pointer; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; }
   .ell { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
   .leer { opacity:.6; padding:12px 0; text-align:center; }
@@ -1108,7 +1110,7 @@ const RC_CSS = `
   .bw { display:flex; align-items:center; gap:8px; height:7px; } .bw .bar { flex:1; min-width:0; }
   .bo { flex:none; min-width:52px; font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .bar { position:relative; height:7px; border-radius:4px; background:color-mix(in srgb,var(--secondary-text-color) 18%,transparent); }
-  .bar .z { position:absolute; top:0; bottom:0; border-radius:4px; opacity:.35; }
+  .bar .z { position:absolute; top:0; bottom:0; border-radius:4px; opacity:.75; } .dark .bar .z { opacity:.6; }
   .bar .m { position:absolute; top:-4px; width:4px; height:15px; margin-left:-2px; border-radius:2px; background:color-mix(in srgb,var(--primary-text-color) 55%,var(--card-background-color, #fff)); box-shadow:0 0 0 2px var(--card-background-color, #fff); }
   .bar .m.av { background:var(--primary-text-color); }
   .bar small { position:absolute; top:11px; font-size:10px; color:var(--secondary-text-color); max-width:50%; font-variant-numeric:tabular-nums; }
@@ -1119,7 +1121,7 @@ const RC_CSS = `
   .grid.g-ringe { gap:8px 6px; } .grid.g-kompakt { gap:4px; }
   .ro { display:flex; flex-direction:column; align-items:center; min-width:0; border-radius:12px; }
   .ro svg { display:block; flex:none; }
-  .ro .mk { fill:var(--primary-text-color); } .dark .ro .mk { fill:#fff; }
+  .ro .mk { fill:var(--primary-text-color); } .dark .ro .mk { fill:#fff; stroke:var(--card-background-color, #1c1c1c); stroke-width:3; paint-order:stroke; }
   .rt { font-size:12.5px; font-weight:600; fill:var(--primary-text-color); font-variant-numeric:tabular-nums; }
   .rt .ru { font-size:7px; font-weight:400; fill:var(--secondary-text-color); }
   .rh { font-size:9.5px; fill:var(--secondary-text-color); font-variant-numeric:tabular-nums; }
@@ -1137,7 +1139,7 @@ const RC_CSS = `
   .ch { font-size:11px; color:color-mix(in srgb,var(--primary-text-color) 75%,transparent); }
   .mb { position:relative; align-self:stretch; height:4px; margin:2.5px 1px; }
   .mb i { position:absolute; inset:0; display:flex; gap:1px; border-radius:2px; overflow:hidden; } .mb u { min-width:0; }
-  .mb em { position:absolute; top:-1.5px; width:7px; height:7px; margin-left:-3.5px; border-radius:50%; background:var(--primary-text-color); } .dark .mb em { background:#fff; }
+  .mb em { position:absolute; top:-1.5px; width:7px; height:7px; margin-left:-3.5px; border-radius:50%; background:var(--primary-text-color); } .dark .mb em { background:#fff; box-shadow:0 0 0 1.5px var(--soft); }
   .ci .bat { position:absolute; right:1px; top:1px; } .ci .bat ha-icon { --mdc-icon-size:12px !important; }
   .cp.hl { box-shadow:inset 0 0 0 1.5px color-mix(in srgb,#FFE8A2 75%,var(--secondary-text-color)); }
   .cv.eng { gap:2px; } .cv.eng b, .cv.eng .ch { font-size:10.5px; }
