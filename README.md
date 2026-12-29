@@ -13,15 +13,15 @@ Eine schlanke Home-Assistant-Karte für das Raumklima: Temperatur und Feuchte je
 
 ## Funktionen
 
-- Zwei Darstellungen, für Favoriten und übrige Räume getrennt wählbar: Ringe (außen Temperatur, innen Feuchte) und kompakt (Name, beide Werte nebeneinander, zwei Mini-Skalen)
-- Drei Farben je Wert: Temperatur blau (zu kalt), grün (gut), rot (zu warm); Feuchte grau (zu trocken), flieder (gut), hellrot (zu feucht); je Karte oder Raum abschaltbar
+- Zwei Darstellungen, für Favoriten und übrige Räume getrennt wählbar: Ringe (außen Temperatur, innen Feuchte) und kompakt (Name, beide Werte nebeneinander, zwei Mini-Skalen; jede zweite Zeile gespiegelt)
+- Drei Farben je Wert: Temperatur blau (zu kalt), grün (gut), rot (zu warm); Feuchte sandgelb (zu trocken), türkis (gut), orange (zu feucht); je Karte oder Raum abschaltbar
 - Komfortbereich für alle Räume einstellbar und je Raum überschreibbar
 - Kopfzeile mit Titel, einzeiliger Zusammenfassung (Inhalt wählbar) und zwei Balken mit Min, Ø und Max, Räume dafür wählbar; Antippen klappt nichts, die Favoriten oder alles darunter
-- Favoriten in eigener Zeile ganz oben oder oben in ihrem Stockwerk; die Leiste „Alle Räume“ klappt den Rest
+- Favoriten mit eigener Reihenfolge in eigener Zeile ganz oben oder oben in ihrem Stockwerk; die Leiste „Alle Räume“ klappt den Rest
 - Stockwerke aus Home Assistant (Bereich → Etage), je Raum überschreibbar: fortlaufend in der Reihe mit Rahmen, untereinander oder ganz ohne Gruppierung; auf- und zuklappbar, der Zustand wird je Gerät gemerkt
 - Kurzname je Raum mit selbst gesetztem Zeilenumbruch
 - Batteriewarnung zuschaltbar
-- Verlauf im Pop-up mit Temperatur und Feuchte in zwei Diagrammen mit eigener Skala, geglättet, der Komfortbereich ist hinterlegt; Zeitraum 7 Tage, 3 Tage, 24 h, 6 h oder frei wählbar (ältere Zeiträume aus der Langzeitstatistik)
+- Verlauf im Pop-up mit Temperatur und Feuchte in zwei Diagrammen mit eigener Skala, geglättet, der Komfortbereich ist hinterlegt; Zeitraum 7 Tage, 3 Tage, 24 h, 6 h oder frei (Schnellauswahl von heute bis letzter Monat, Kalender mit Beginn und Ende, Uhrzeiten; mit Pfeilen weiterblättern; ältere Zeiträume aus der Langzeitstatistik)
 - Symbol der Kopfzeile aus den [Smart-Home-Icons](https://github.com/LinnFidelius/smart-home-icons)
 - Grafischer Editor mit Übernahme der Räume aus Home Assistant
 
@@ -95,6 +95,7 @@ rooms:
 | `floor_summary` | `true` | Durchschnitt beim Stockwerk |
 | `fav_place` | `top` | Favoriten `top` (eigener Bereich unter der Kopfzeile) oder `floor` (oben in ihrem Stockwerk) |
 | `fav_design` | – | Darstellung des Favoritenbereichs (`ringe`, `kompakt`); leer = wie Karte |
+| `fav_order` | – | Reihenfolge der Favoriten in ihrer Zeile, angegeben über den Temperatursensor (bzw. Bereich); leer = wie die Räume |
 | `fav_cols` | `0` | Räume je Zeile im Favoritenbereich (1 bis 8); 0 = wie Karte |
 | `fav_floor_keep` | `true` | bei `floor`: sichtbare Favoriten auch bei zugeklapptem Stockwerk zeigen |
 | `highlight` | `false` | nur bei `kompakt`: Favoriten zwischen den anderen Räumen umrahmen (nie in der Favoritenzeile) |
