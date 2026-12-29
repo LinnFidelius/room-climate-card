@@ -14,7 +14,7 @@ Eine schlanke Home-Assistant-Karte für das Raumklima: Temperatur und Feuchte je
 ## Funktionen
 
 - Zwei Darstellungen, für Favoriten und übrige Räume getrennt wählbar: Ringe (außen Temperatur, innen Feuchte) und kompakt (Name, beide Werte nebeneinander, zwei Mini-Skalen; jede zweite Zeile gespiegelt)
-- Drei Farben je Wert: Temperatur blau (zu kalt), grün (gut), rot (zu warm); Feuchte sandgelb (zu trocken), türkis (gut), orange (zu feucht); je Karte oder Raum abschaltbar
+- Drei Farben je Wert: Temperatur blau (zu kalt), grün (gut), rot (zu warm); Feuchte grau (zu trocken), petrol (gut), hellrot (zu feucht); je Karte oder Raum abschaltbar
 - Komfortbereich für alle Räume einstellbar und je Raum überschreibbar
 - Kopfzeile mit Titel, einzeiliger Zusammenfassung (Inhalt wählbar) und zwei Balken mit Min, Ø und Max, Räume dafür wählbar; Antippen klappt nichts, die Favoriten oder alles darunter
 - Favoriten mit eigener Reihenfolge in eigener Zeile ganz oben oder oben in ihrem Stockwerk; die Leiste „Alle Räume“ klappt den Rest
