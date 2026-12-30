@@ -3,7 +3,7 @@
  * Temperatur und Feuchte je Raum als Ringe oder kompakt, mit Komfortbereich, Favoriten und Verlauf.
  * Erstellt mit Claude (Anthropic). MIT-Lizenz.
  */
-const RC_VERSION = '2.4.0';
+const RC_VERSION = '2.5.0';
 
 // Drei Farben je Wert: Temperatur blau (zu kalt), grün (gut), rot (zu warm); Feuchte grau (zu trocken), petrol (gut), hellrot (zu feucht)
 const RC_COL = { off: '#EDEDED', accent: '#5B9BD5', temp: '#EF8D4B', hum: '#99CCCC' };
@@ -127,11 +127,17 @@ const rcScale = (s) => {
 };
 // Waagerechte Mini-Skala: blasse Zonen, Punkt am Wert
 function rcMiniBar([zones, lo, hi], val, op, grey) {
-  const z = zones.map(([a, b, c]) => [Math.min(b, hi) - Math.max(a, lo), c]).filter(([w]) => w > 0);
-  const f = Math.max(0, Math.min(1, (val - lo) / ((hi - lo) || 1)));
-  return `<div class="mb"><i style="opacity:${grey ? 0.35 : op}">${z.map(([w, c]) => `<u style="flex:${w.toFixed(2)};background:${grey ? 'var(--secondary-text-color)' : c}"></u>`).join('')}</i>${Number.isFinite(val) ? `<em style="left:calc(2px + (100% - 4px) * ${f.toFixed(3)})"></em>` : ''}</div>`;
+  const pos = (v) => Math.max(0, Math.min(1, (v - lo) / ((hi - lo) || 1)));
+  const z = zones.map(([a, b, c]) => [pos(a), pos(b), c]).filter(([a, b]) => b > a);
+  // weiche Übergänge wie in den Ringen
+  const pc = (v) => `${(v * 100).toFixed(1)}%`;
+  const stops = z.slice(1).map((q, i) => {
+    const p = z[i], h = Math.min(RC_BLEND / 2, (q[1] - q[0]) / 2, (p[1] - p[0]) / 2);
+    return `${p[2]} ${pc(q[0] - h)},color-mix(in srgb-linear,${p[2]},${q[2]}) ${pc(q[0])},${q[2]} ${pc(q[0] + h)}`;
+  });
+  const bg = grey || !z.length ? 'var(--secondary-text-color)' : stops.length ? `linear-gradient(90deg,${stops.join(',')})` : z[0][2];
+  return `<div class="mb"><i style="opacity:${grey ? 0.35 : op};background:${bg}"></i>${Number.isFinite(val) ? `<em style="left:calc(2px + (100% - 4px) * ${pos(val).toFixed(3)})"></em>` : ''}</div>`;
 }
-
 
 const RC_MDI_FALLBACK = 'mdi:home-thermometer-outline';
 
@@ -1158,7 +1164,7 @@ const RC_CSS = `
   .ci b { font-size:12.5px; font-weight:600; } .ci small { font-size:.65em; font-weight:400; opacity:.75; }
   .ch { font-size:11px; color:color-mix(in srgb,var(--primary-text-color) 75%,transparent); }
   .mb { position:relative; align-self:stretch; height:4px; margin:2.5px 1px; }
-  .mb i { position:absolute; inset:0; display:flex; gap:1px; border-radius:2px; overflow:hidden; } .mb u { min-width:0; }
+  .mb i { position:absolute; inset:0; border-radius:2px; }
   .mb em { position:absolute; top:0; width:4px; height:4px; margin-left:-2px; border-radius:50%; background:var(--primary-text-color); box-shadow:0 0 0 1px var(--soft); } .dark .mb em { background:#fff; }
   .ci .bat { position:absolute; right:1px; top:1px; } .ci .bat ha-icon { --mdc-icon-size:12px !important; }
   .ci .wn { color:#C8641F; } .dark .ci .wn { color:#EF8D4B; }
