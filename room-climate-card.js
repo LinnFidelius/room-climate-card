@@ -3,7 +3,7 @@
  * Temperatur und Feuchte je Raum als Ringe oder kompakt, mit Komfortbereich, Favoriten und Verlauf.
  * Erstellt mit Claude (Anthropic). MIT-Lizenz.
  */
-const RC_VERSION = '2.3.1';
+const RC_VERSION = '2.4.0';
 
 // Drei Farben je Wert: Temperatur blau (zu kalt), grün (gut), rot (zu warm); Feuchte grau (zu trocken), petrol (gut), hellrot (zu feucht)
 const RC_COL = { off: '#EDEDED', accent: '#5B9BD5', temp: '#EF8D4B', hum: '#99CCCC' };
@@ -83,16 +83,31 @@ const rcTempColor = (t, r) => (t < r.tmin ? RC_TC.low : t > r.tmax ? RC_TC.high 
 const rcHumColor = (h, r) => (h < r.hmin ? RC_HC.low : h > r.hmax ? RC_HC.high : RC_HC.ok);
 const rcPt = (c, r, a) => [c + r * Math.cos(a * Math.PI / 180), c + r * Math.sin(a * Math.PI / 180)];
 const rcArc = (c, r, a0, a1) => { const [x0, y0] = rcPt(c, r, a0), [x1, y1] = rcPt(c, r, a1); return `M${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`; };
-// Ein Ring in Abschnitten: die ganze Skala blass in ihren Farben, ein Punkt zeigt den aktuellen Wert
+// Breite des weichen Übergangs zwischen zwei Zonen eines Rings, Anteil an der ganzen Skala
+const RC_BLEND = 0.15;
+// Ein Ring: die ganze Skala in ihren Farben mit weichem Übergang an den Grenzen, ein Punkt zeigt den aktuellen Wert
 function rcSegRing(c, rad, w, zones, lo, hi, val, dash, grey, op) {
   const a0 = 120, span = 300, ang = (v) => a0 + span * Math.max(0, Math.min(1, (v - lo) / ((hi - lo) || 1)));
-  let s = '';
-  zones.forEach(([z0, z1, col]) => {
-    const b0 = Math.max(z0, lo), b1 = Math.min(z1, hi);
-    if (b1 <= b0) return;
-    const A0 = ang(b0) + 1.5, A1 = ang(b1) - 1.5;
-    if (A1 > A0) s += `<path d="${rcArc(c, rad, A0, A1)}" fill="none" stroke="${grey ? 'var(--secondary-text-color)' : col}" stroke-width="${w}" opacity="${grey ? 0.35 : op}"${dash ? ' stroke-dasharray="1.6 1.1"' : ''}/>`;
-  });
+  const z = zones.map(([v0, v1, col]) => [ang(Math.max(v0, lo)), ang(Math.min(v1, hi)), col]).filter(([p, q]) => q > p);
+  // höchstens bis zur Mitte der angrenzenden Zonen, damit jede Zone ihre reine Farbe behält
+  const half = z.slice(1).map((q, i) => Math.min(span * RC_BLEND / 2, (q[1] - q[0]) / 2, (z[i][1] - z[i][0]) / 2));
+  const color = (a) => {
+    if (grey) return 'var(--secondary-text-color)';
+    for (let i = 0; i < half.length; i++) {
+      const d = a - z[i][1];
+      if (Math.abs(d) < half[i]) return `color-mix(in srgb-linear,${z[i + 1][2]} ${Math.round((d / half[i] + 1) * 50)}%,${z[i][2]})`;
+      if (d < 0) return z[i][2];
+    }
+    return z[z.length - 1][2];
+  };
+  // feine Striche (Temperatur) oder lückenlos (Feuchte); gleichfarbige Nachbarn teilen sich einen Pfad
+  const n = dash ? 54 : 100, st = span / n, runs = [];
+  if (z.length) for (let i = 0; i < n; i++) {
+    const p = a0 + i * st, col = color(p + st / 2), last = runs[runs.length - 1];
+    if (last && last.col === col) { if (dash) last.d += rcArc(c, rad, p + st * 0.2, p + st * 0.8); else last.q = p + st; }
+    else runs.push({ col, p, q: p + st, d: dash ? rcArc(c, rad, p + st * 0.2, p + st * 0.8) : '' });
+  }
+  let s = runs.map((r) => `<path d="${r.d || rcArc(c, rad, r.p, Math.min(r.q + 0.8, a0 + span))}" fill="none" stroke="${r.col}" stroke-width="${w}" opacity="${grey ? 0.35 : op}"/>`).join('');
   if (Number.isFinite(val)) {
     const [mx, my] = rcPt(c, rad, ang(val));
     s += `<circle class="mk" cx="${mx.toFixed(2)}" cy="${my.toFixed(2)}" r="${w / 2 + 1.2}"/>`;
