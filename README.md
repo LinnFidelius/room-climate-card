@@ -127,6 +127,7 @@ Je Raum (`rooms`):
 ## Weitere Karten dieser Reihe
 
 - [Shutter Plan](https://github.com/LinnFidelius/shutter-plan): Rollläden nach Sonne und Zeitfenster
+- [Plug Card](https://github.com/LinnFidelius/plug-card): Steckdosen mit Leistung, Schalter und Verlauf
 - [Energiefluss Card](https://github.com/LinnFidelius/energiefluss-card): Energiefluss im Stil der SMA-App
 - [Server Card](https://github.com/LinnFidelius/server-card): Hypervisor und NAS auf einen Blick
 - [Update Card](https://github.com/LinnFidelius/update-card): Updates der Karten mit einem Knopf
