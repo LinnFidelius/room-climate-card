@@ -3,7 +3,7 @@
  * Temperatur und Feuchte je Raum als Ringe oder kompakt, mit Komfortbereich, Favoriten und Verlauf.
  * Erstellt mit Claude (Anthropic). MIT-Lizenz.
  */
-const RC_VERSION = '2.2.0';
+const RC_VERSION = '2.3.0';
 
 // Drei Farben je Wert: Temperatur blau (zu kalt), grün (gut), rot (zu warm); Feuchte grau (zu trocken), petrol (gut), hellrot (zu feucht)
 const RC_COL = { off: '#EDEDED', accent: '#5B9BD5', temp: '#EF8D4B', hum: '#99CCCC' };
@@ -330,7 +330,7 @@ const rcCalm = (host, root) => {
   }, true);
 };
 
-const rcChev = (up, size = 16) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><path d="${up ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'}" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const rcTri = (open) => `<svg class="tri" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="${open ? 'M7 14l5-5 5 5z' : 'M7 10l5 5 5-5z'}" fill="currentColor"/></svg>`;
 const rcStar = (size = 12) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" fill="currentColor"/></svg>`;
 
 // Symbol als HTML: farbiges Bild der Smart-Home-Icons in der gewählten Form, „Linie“ und Home-Assistant-Symbole als ha-icon
@@ -537,10 +537,10 @@ class RoomClimateCard extends HTMLElement {
       out: () => (out ? `${out} außerhalb` : 'alle im Komfortbereich'),
       bat: () => (bat ? `${bat} Batterie schwach` : ''),
     };
-    const sum = c.show_summary && infos.length ? RC_SUMMARY.map(([k]) => k).filter((k) => c.summary.includes(k)).map((k) => part[k]()).filter(Boolean).join(' · ') : '';
-    const tap = c.head_tap !== 'none';
+    const sum = c.show_summary && infos.length ? RC_SUMMARY.map(([k]) => k).filter((k) => c.summary.includes(k)).map((k) => part[k]()).filter(Boolean).map((t, i) => `<span>${i ? '&nbsp;· ' : ''}${rcEsc(t)}</span>`).join('') : '';
+    const tap = c.head_tap !== 'none', hopen = c.head_tap === 'favs' ? !this._favHid : !this._mini;
     const sym = c.show_icons ? `<span class="ksym">${rcSymHtml(c.head_icon || 'shi:temperatursensor', rcStyle(c.head_icon_style, c.icon_style), 'hsym', 26)}</span>` : '';
-    return `<div class="kopf${tap ? ' tap' : ''}"${tap ? ' data-act="head" role="button"' : ''}>${sym || c.name || sum ? '<div class="kb">' : ''}${sym}<div class="kt">${c.name ? `<div class="kn ell">${rcEsc(c.name)}</div>` : ''}${sum ? `<div class="ks ell">${rcEsc(sum)}</div>` : ''}</div>${sym || c.name || sum ? '</div>' : ''}${this._rangeHtml(lt, lh)}${c.show_info
+    return `<div class="kopf${tap ? ' tap' : ''}"${tap ? ` data-act="head" role="button" tabindex="0" aria-expanded="${hopen}"` : ''}>${sym || c.name || sum ? '<div class="kb">' : ''}${sym}<div class="kt">${c.name ? `<div class="kn ell">${rcEsc(c.name)}</div>` : ''}${sum ? `<div class="ks">${sum}</div>` : ''}</div>${sym || c.name || sum ? `${tap ? rcTri(hopen) : ''}</div>` : ''}${this._rangeHtml(lt, lh)}${c.show_info
       ? `<button class="chip tap${this._legend ? ' an' : ''}" data-act="info" title="Farben erklären" aria-label="Farben erklären">${this._icon('mdi:information-outline', 18)}</button>` : ''}</div>`;
   }
 
@@ -599,7 +599,7 @@ class RoomClimateCard extends HTMLElement {
       const top = favs.filter((x) => kept.has(x.i));
       let o = '';
       if (top.length && !this._favsHidden()) o += `<div class="favs">${this._grid(top, favK, fd)}</div>`;
-      if (top.length) o += `<button class="fold tap" data-act="open" aria-expanded="${this._open}"><span></span>Alle Räume ${rcChev(this._open, 14)}<span></span></button>`;
+      if (top.length) o += `<button class="fold tap" data-act="open" aria-expanded="${this._open}">Alle Räume<span></span>${rcTri(this._open)}</button>`;
       if (this._open || !top.length) o += `<div class="all">${this._grid(infos, cols, c.design, true)}</div>`;
       return o;
     }
@@ -622,7 +622,7 @@ class RoomClimateCard extends HTMLElement {
       if (topList.length) out += `<div class="favs">${this._grid(topList, favK, fd)}</div>`;
       if (!this._open && floorFav) out += draw(withFav);
     }
-    if (hasFavs) out += `<button class="fold tap" data-act="open" aria-expanded="${this._open}"><span></span>Alle Räume ${rcChev(this._open, 14)}<span></span></button>`;
+    if (hasFavs) out += `<button class="fold tap" data-act="open" aria-expanded="${this._open}">Alle Räume<span></span>${rcTri(this._open)}</button>`;
     if (this._open || !hasFavs) out += draw(all);
     return out;
   }
@@ -636,7 +636,7 @@ class RoomClimateCard extends HTMLElement {
   _floorLabel(g, infos, fold, closed, sub = true, text = null) {
     const c = this._c;
     const sum = text ?? (sub && c.floor_summary ? this._avg(g.rooms.map((i) => infos[i])) : '');
-    return `<span class="fn ell">${rcEsc(g.conf.label || g.name)}</span>${sum ? `<span class="fs">${rcEsc(sum)}</span>` : ''}${fold ? `<span class="fc">${rcChev(!closed, 14)}</span>` : ''}`;
+    return `<span class="fn ell">${rcEsc(g.conf.label || g.name)}</span>${sum ? `<span class="fs">${rcEsc(sum)}</span>` : ''}${fold ? `<span class="fc">${rcTri(!closed)}</span>` : ''}`;
   }
 
   // Untereinander: jedes Stockwerk in voller Breite mit Kopfzeile
@@ -1062,23 +1062,25 @@ const RC_CSS = `
   .tap { cursor:pointer; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none; }
   .ell { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
   .leer { opacity:.6; padding:12px 0; text-align:center; }
-  .kopf { display:flex; align-items:center; gap:10px; min-height:40px; }
-  .ksym { display:flex; flex:none; width:38px; height:38px; align-items:center; justify-content:center; }
-  .ksym .hsym { width:38px; height:38px; object-fit:contain; } .ksym .ln { color:var(--acc); }
-  .kb { flex:1 1 auto; min-width:0; display:flex; align-items:center; gap:8px; box-sizing:border-box; min-height:50px; padding:5px 12px 5px 7px; border-radius:14px; background:var(--soft); }
-  .kb:has(+ .rng) { flex:0 1 auto; max-width:56%; } .kb .kt:first-child { padding-left:5px; }
+  .kopf { display:flex; align-items:center; gap:10px; min-height:40px; outline:none; } .kopf:focus-visible .kb { outline:2px solid var(--acc); outline-offset:1px; }
+  .tri { flex:none; color:var(--secondary-text-color); }
+  .ksym { display:flex; flex:none; width:42px; height:42px; align-items:center; justify-content:center; }
+  .ksym .hsym { width:42px; height:42px; object-fit:contain; } .ksym .ln { color:var(--acc); }
+  .kb { flex:1 1 auto; min-width:0; display:flex; align-items:center; gap:8px; box-sizing:border-box; min-height:52px; padding:5px 8px 5px 7px; border-radius:14px; background:var(--soft); }
+  .kb:has(+ .rng) { flex:0 1 auto; max-width:60%; } .kb .tri { margin-left:-4px; } .kb:has(+ .rng) { gap:6px; padding:5px 4px 5px 5px; } .kb .kt:first-child { padding-left:5px; }
   .kt { flex:1 1 auto; min-width:0; display:flex; flex-direction:column; }
   .kn { font-size:16px; font-weight:600; line-height:1.25; }
   .ks { font-size:12px; color:var(--secondary-text-color); font-variant-numeric:tabular-nums; }
-  .chip { background:none; border:1px solid var(--divider-color); border-radius:50%; width:32px; height:32px; padding:0; display:flex; align-items:center; justify-content:center; color:var(--primary-text-color); cursor:pointer; flex:none; }
+  .ks { display:flex; flex-wrap:wrap; height:16px; line-height:16px; overflow:hidden; } .ks span { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .ks:empty { display:none; }
+  .chip { background:none; border:1px solid var(--divider-color); border-radius:50%; width:32px; height:32px; padding:0; display:flex; align-items:center; justify-content:center; color:var(--primary-text-color); cursor:pointer; flex:none; position:relative; } .chip::after { content:""; position:absolute; inset:-6px; }
   .chip.an { border-color:var(--acc); color:var(--acc); }
   .leg { border:1px solid var(--divider-color); border-radius:10px; padding:8px 10px; margin:8px 0 2px; font-size:12px; }
   .lt { font-weight:500; margin:6px 0 3px; } .lt:first-child { margin-top:0; }
   .lz { display:flex; align-items:center; gap:8px; margin:2px 0; } .lf { width:14px; height:14px; border-radius:4px; flex:none; }
   .lh { opacity:.75; }
   .favs { margin-top:10px; }
-  .fold { width:100%; margin-top:10px; background:none; border:0; padding:4px 0; display:flex; align-items:center; gap:6px; color:var(--secondary-text-color); font:inherit; font-size:12px; font-weight:600; }
-  .fold span { flex:1; height:1px; background:linear-gradient(90deg,transparent,#8888884d,transparent); }
+  .fold { width:100%; min-height:40px; margin-top:6px; background:none; border:0; padding:0 8px 0 0; display:flex; align-items:center; gap:10px; color:var(--primary-text-color); font:inherit; font-size:13px; font-weight:600; }
+  .fold span { flex:1; height:1px; background:var(--divider-color); }
   .fold svg { flex:none; }
   /* Untereinander */
   .fl { margin-top:10px; padding:2px 6px 6px; border-radius:16px; box-shadow:inset 0 0 0 1px var(--divider-color); }
@@ -1250,11 +1252,11 @@ class RoomClimateCardEditor extends HTMLElement {
   _help(key, html) { return this._infos.has(key) ? `<p class="help">${html}</p>` : ''; }
   _group(key, title, summary, body) {
     const open = this._grp.has(key);
-    return `<div class="card grp"><button class="gh" data-grp="${key}" aria-expanded="${open}"><span><strong>${title}</strong><small>${rcEsc(summary)}</small></span>${rcChev(open)}</button>${open ? `<div class="gb">${body}</div>` : ''}</div>`;
+    return `<div class="card grp"><button class="gh" data-grp="${key}" aria-expanded="${open}"><span><strong>${title}</strong><small>${rcEsc(summary)}</small></span>${rcTri(open)}</button>${open ? `<div class="gb">${body}</div>` : ''}</div>`;
   }
   _foldBox(key, label, inner, right = '') {
     const open = this._fold === key;
-    return `<button class="fold" data-fold="${key}" aria-expanded="${open}"><span>${label}</span>${right}${rcChev(open)}</button>${open ? `<div class="foldin">${inner}</div>` : ''}`;
+    return `<button class="fold" data-fold="${key}" aria-expanded="${open}"><span>${label}</span>${right}${rcTri(open)}</button>${open ? `<div class="foldin">${inner}</div>` : ''}`;
   }
 
   // Symbolbild für die Editor-Vorschau
@@ -1419,7 +1421,7 @@ class RoomClimateCardEditor extends HTMLElement {
         <div class="acts"><button data-del="rooms" data-i="${i}" class="del">Raum entfernen</button></div></div>` : '';
       const fl = r.floor || this._hass?.floors?.[this._hass?.areas?.[r.area]?.floor_id]?.name || '';
       return `<div class="card${open ? ' open' : ''}" data-row="${i}" data-k="rooms"><div class="line"><button class="grip" aria-label="Verschieben">&#8801;</button>
-        <button class="main" data-openrow="rooms" data-i="${i}"><span>${rcEsc(this._roomTitle(r))}<small>${r.favorite ? `<i class="star">${rcStar(11)}</i>` : ''}${rcEsc(fl)}</small></span>${rcChev(open)}</button></div>${body}</div>`;
+        <button class="main" data-openrow="rooms" data-i="${i}"><span>${rcEsc(this._roomTitle(r))}<small>${r.favorite ? `<i class="star">${rcStar(11)}</i>` : ''}${rcEsc(fl)}</small></span>${rcTri(open)}</button></div>${body}</div>`;
     }).join('');
     return `${this._undoBar('rooms')}<div class="list">${list || '<p>Noch keine Räume.</p>'}</div>
       <button class="add" data-find>Räume aus Home Assistant übernehmen</button>${this._msg ? `<p class="msg">${rcEsc(this._msg)}</p>` : ''}<button class="add" data-new="rooms">Raum hinzufügen</button>
@@ -1446,7 +1448,7 @@ class RoomClimateCardEditor extends HTMLElement {
         ${i > 0 ? `<em>Beginn</em>${this._chips(`data-floor="new_row" data-i="${i}"`, f.new_row ? '1' : '', [['', 'Fortlaufend'], ['1', 'Neue Zeile']])}` : ''}` : ''}
         <div class="acts"><button data-del="floors" data-i="${i}" class="del">${used.includes(f.name) ? 'Einstellungen zurücksetzen' : 'Stockwerk entfernen'}</button></div></div>` : '';
       return `<div class="card${open ? ' open' : ''}" data-row="${i}" data-k="floors"><div class="line"><button class="grip" aria-label="Verschieben">&#8801;</button>
-        <button class="main" data-openrow="floors" data-i="${i}"><span>${rcEsc(f.label || f.name || 'Neues Stockwerk')}<small>${rcEsc(sum)}</small></span>${rcChev(open)}</button></div>${body}</div>`;
+        <button class="main" data-openrow="floors" data-i="${i}"><span>${rcEsc(f.label || f.name || 'Neues Stockwerk')}<small>${rcEsc(sum)}</small></span>${rcTri(open)}</button></div>${body}</div>`;
     }).join('');
     return `${this._undoBar('floors')}<div class="list">${list || '<p>Noch keine Stockwerke. Sie entstehen aus den Räumen.</p>'}</div>
       <button class="add" data-new="floors">Stockwerk hinzufügen</button>`;
