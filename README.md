@@ -21,7 +21,7 @@ Eine schlanke Home-Assistant-Karte für das Raumklima: Temperatur und Feuchte je
 - Stockwerke aus Home Assistant (Bereich → Etage), je Raum überschreibbar: fortlaufend in der Reihe mit Rahmen, untereinander oder ganz ohne Gruppierung; auf- und zuklappbar, der Zustand wird je Gerät gemerkt
 - Kurzname je Raum mit selbst gesetztem Zeilenumbruch
 - Batteriewarnung zuschaltbar
-- Verlauf im Pop-up mit Temperatur und Feuchte in zwei Diagrammen mit eigener Skala, geglättet, der Komfortbereich ist hinterlegt; Zeitraum 7 Tage, 3 Tage, 24 h, 6 h oder frei (Schnellauswahl von heute bis letzter Monat, Kalender mit Beginn und Ende, Uhrzeiten; mit Pfeilen weiterblättern; ältere Zeiträume aus der Langzeitstatistik)
+- Verlauf im Pop-up mit Temperatur und Feuchte in zwei Diagrammen mit eigener Skala, geglättet, der Komfortbereich ist hinterlegt; Zeitraum 1 Monat, 7 Tage, 1 Tag, 1 Stunde oder frei (Schnellauswahl von heute bis letzter Monat, Kalender mit Beginn und Ende, Uhrzeiten; mit Pfeilen weiterblättern; ältere Zeiträume aus der Langzeitstatistik)
 - Symbol der Kopfzeile aus den [Smart-Home-Icons](https://github.com/LinnFidelius/smart-home-icons)
 - Grafischer Editor mit Übernahme der Räume aus Home Assistant
 

@@ -3,7 +3,7 @@
  * Temperatur und Feuchte je Raum als Ringe oder kompakt, mit Komfortbereich, Favoriten und Verlauf.
  * Erstellt mit Claude (Anthropic). MIT-Lizenz.
  */
-const RC_VERSION = '2.3.0';
+const RC_VERSION = '2.3.1';
 
 // Drei Farben je Wert: Temperatur blau (zu kalt), grün (gut), rot (zu warm); Feuchte grau (zu trocken), petrol (gut), hellrot (zu feucht)
 const RC_COL = { off: '#EDEDED', accent: '#5B9BD5', temp: '#EF8D4B', hum: '#99CCCC' };
@@ -860,7 +860,7 @@ class RoomClimateCard extends HTMLElement {
     const ids = [r.temperature, r.humidity].filter(Boolean);
     const data = ids.length ? this._histData(i, ids, span) : [];
     const w = d.width();
-    const chips = `<button class="pc tap${h0 ? '' : ' an'}" data-act="free">Frei</button>${[[168, '7 T'], [72, '3 T'], [24, '24 h'], [6, '6 h']].map(([h, t]) => `<button class="pc tap${h === h0 ? ' an' : ''}" data-act="hours" data-h="${h}">${t}</button>`).join('')}`;
+    const chips = `<button class="pc tap${h0 ? '' : ' an'}" data-act="free">Frei</button>${[[720, '1 Monat'], [168, '7 Tage'], [24, '1 Tag'], [1, '1 Std.']].map(([h, t]) => `<button class="pc tap${h === h0 ? ' an' : ''}" data-act="hours" data-h="${h}">${t}</button>`).join('')}`;
     this._tip0 = h0 ? '\u00a0' : this._rangeText();
     const cur = `<div class="wz">${x.showT || r.temperature ? `<div class="wb" style="background:${x.tc}"><div class="wl">Temperatur</div><div class="ww">${this._v(x.t) ? `${this._fmt(x.t)} ${rcEsc(x.tU)}` : '–'}</div></div>` : ''}${r.humidity ? `<div class="wb" style="background:${x.hc}"><div class="wl">Feuchte</div><div class="ww">${this._v(x.h) ? `${this._fmt(x.h, 0)} ${rcEsc(x.hU)}` : '–'}</div></div>` : ''}</div>`;
     let chart;
@@ -1337,7 +1337,7 @@ class RoomClimateCardEditor extends HTMLElement {
       ${des === 'kompakt' ? this._switch('data-cfg-bool="highlight"', c.highlight, 'Favoriten zwischen den anderen Räumen umrahmen') : ''}`;
 
     const tippen = `<em>Antippen eines Raums</em>${this._chips('data-cfg="tap_action"', c.tap_action, [['popup', 'Verlauf'], ['more-info', 'Details'], ['none', 'Nichts']])}
-      ${c.tap_action === 'popup' ? `<em>Verlauf startet mit</em>${this._chips('data-cfg="history_hours" data-n', c.history_hours, [[168, '7 Tage'], [72, '3 Tage'], [24, '24 h'], [6, '6 h']])}` : ''}`;
+      ${c.tap_action === 'popup' ? `<em>Verlauf startet mit</em>${this._chips('data-cfg="history_hours" data-n', c.history_hours, [[720, '1 Monat'], [168, '7 Tage'], [24, '1 Tag'], [1, '1 Std.']])}` : ''}`;
 
     return this._group('karte', 'Karte', `${RC_DESIGNS.find(([v]) => v === des)[1]}, ${want} je Zeile, Kopfzeile: ${RC_HEAD.find(([v]) => v === c.head_tap)?.[1].toLowerCase() || 'alles darunter'}`, karte)
       + this._group('etagen', 'Stockwerke', !fon ? 'aus' : flow ? 'fortlaufend in der Reihe' : 'untereinander', etagen)
